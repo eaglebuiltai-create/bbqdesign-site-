@@ -7175,6 +7175,14 @@ function exportAll(){
        once the capture is done. */
     if (!(document.body.dataset.gl === "1" && glApi)) render3d();
     setTimeout(() => {
+      // 3D export relies on a SYNCHRONOUS capture: active3dCanvas() ->
+      // captureFrame() runs renderer.render() and downloadCanvas() reads
+      // toDataURL() in the SAME JS task. The WebGL renderer is created without
+      // preserveDrawingBuffer, so the drawing buffer is only valid until the
+      // task yields. Do NOT insert an await/Promise/requestAnimationFrame
+      // between active3dCanvas()/captureFrame() and the toDataURL() read, or
+      // the export silently produces a blank (black) PNG. Verified non-black
+      // 2026-11-28.
       downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
       restoreScreen();
       S.sel = keep; refresh();
