@@ -7167,12 +7167,16 @@ function exportAll(){
   drawEl();
   setTimeout(() => {
     downloadCanvas(cEl, "eaglebuilt-elevation.png");
-    /* Back to the screen before the 3D view: it carries no dimension text,
-       so it has never had this problem and does not need the bigger canvas. */
-    restoreScreen();
+    /* Keep the export sheet in place through the 3D capture too, so the
+       software-rasterised 3D view (render3d -> sizeCanvas, which honours
+       PRINT_CANVAS) exports at the sheet resolution instead of the phone
+       stage. The WebGL view sizes itself from the DOM stage and ignores
+       PRINT_CANVAS, so it is unaffected either way. Back to the screen only
+       once the capture is done. */
     if (!(document.body.dataset.gl === "1" && glApi)) render3d();
     setTimeout(() => {
       downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
+      restoreScreen();
       S.sel = keep; refresh();
       toast("Downloaded plan, elevation and 3D view");
       window.ebTrack && window.ebTrack("design_export", { pieces: pieceCount });
