@@ -8,6 +8,62 @@ import { islandBoxes } from "./scene-plan.js";
 
 const TILE = 28;
 
+/* Direction from the island toward the sun, shared by the sky shader and the
+   DirectionalLight so the painted sun and the cast shadows agree. */
+const SUN_DIR = [-0.344, 0.840, 0.420];
+
+/* A lightweight procedural outdoor sky: a large back-faced dome with a
+   zenith/horizon/ground gradient and a soft sun disk. Rendered as the scene
+   background AND fed to PMREMGenerator so reflections read as "outdoors"
+   without shipping any HDRI or binary asset. */
+function makeSky(THREE) {
+  const uniforms = {
+    topColor: { value: new THREE.Color(0x2f72c8) },
+    horizonColor: { value: new THREE.Color(0xe8eef5) },
+    groundColor: { value: new THREE.Color(0x8a8072) },
+    exponent: { value: 0.85 },
+    sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
+    sunColor: { value: new THREE.Color(0xfff4e2) }
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: [
+      "varying vec3 vDir;",
+      "void main() {",
+      "  vec3 center = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;",
+      "  vDir = (modelMatrix * vec4(position, 1.0)).xyz - center;",
+      "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+      "}"
+    ].join("\n"),
+    fragmentShader: [
+      "uniform vec3 topColor;",
+      "uniform vec3 horizonColor;",
+      "uniform vec3 groundColor;",
+      "uniform float exponent;",
+      "uniform vec3 sunDir;",
+      "uniform vec3 sunColor;",
+      "varying vec3 vDir;",
+      "void main() {",
+      "  vec3 dir = normalize(vDir);",
+      "  vec3 col;",
+      "  if (dir.y >= 0.0) col = mix(horizonColor, topColor, pow(clamp(dir.y, 0.0, 1.0), exponent));",
+      "  else col = mix(horizonColor, groundColor, clamp(-dir.y * 3.0, 0.0, 1.0));",
+      "  float s = max(dot(dir, normalize(sunDir)), 0.0);",
+      "  col += sunColor * pow(s, 440.0) * 0.9;",
+      "  col += sunColor * pow(s, 9.0) * 0.12;",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n")
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat);
+  mesh.scale.setScalar(3200);
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
 function noise(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return n - Math.floor(n);
@@ -246,7 +302,6 @@ function barrelMesh(THREE, part, mat) {
 export async function createView(canvas, opts) {
   const THREE = await import("three");
   const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
-  const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
   const phone = !!(opts && opts.phone);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
@@ -256,9 +311,15 @@ export async function createView(canvas, opts) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#0e1726");
+  scene.background = new THREE.Color(0x9fb8d6);
+  const sky = makeSky(THREE);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const skyScene = new THREE.Scene();
+  skyScene.add(sky);
+  const skyEnv = pmrem.fromScene(skyScene, 0.04);
+  scene.environment = skyEnv.texture;
+  skyScene.remove(sky);
+  scene.add(sky);
   pmrem.dispose();
   const camera = new THREE.PerspectiveCamera(48, 1, 1, 4000);
   const controls = new OrbitControls(camera, canvas);
@@ -432,6 +493,7 @@ export async function createView(canvas, opts) {
     sun.shadow.camera.updateProjectionMatrix();
     patio.scale.set(span * 0.62, span * 0.62, 1);
     patio.position.set(cx, 0.04, cz);
+    sky.position.set(cx, 0, cz);
     showGrid(cx, cz, span);
     controls.update();
   }
