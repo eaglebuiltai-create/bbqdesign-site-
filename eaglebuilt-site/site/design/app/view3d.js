@@ -310,6 +310,13 @@ export async function createView(canvas, opts) {
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  /* Shadow-freeze: the sun and island are static during camera orbit, so the
+     per-frame shadow pass would re-render an identical map every frame. Turn
+     off auto-update and flag needsUpdate only on the frames where casters or
+     the light actually move (initial setup, layout rebuild in sync(), and the
+     sun/shadow-camera move in placeCamera()). The map re-renders once on those
+     frames, then stays frozen through pure orbit. */
+  renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9fb8d6);
   const sky = makeSky(THREE);
@@ -522,6 +529,9 @@ export async function createView(canvas, opts) {
     sky.position.set(cx, 0, cz);
     showGrid(cx, cz, span);
     controls.update();
+    // Sun position and shadow camera just moved - re-render the frozen shadow
+    // map on the next frame.
+    renderer.shadowMap.needsUpdate = true;
   }
   function loop() {
     if (paused || document.hidden) { frame = 0; return; }
@@ -565,6 +575,9 @@ export async function createView(canvas, opts) {
       }
       const key = (sceneData.bays || []).length + ":" + Math.round(sceneData.cx) + ":" + Math.round(sceneData.cz) + ":" + sceneData.finish + ":" + sceneData.counter;
       if (key !== fitted) { placeCamera(sceneData, false); fitted = key; }
+      // The island casters were just rebuilt (and this is also the first-frame
+      // setup path) - re-render the frozen shadow map on the next frame.
+      renderer.shadowMap.needsUpdate = true;
     },
     start() { paused = false; if (!frame) loop(); },
     stop() { paused = true; if (frame) cancelAnimationFrame(frame); frame = 0; },
