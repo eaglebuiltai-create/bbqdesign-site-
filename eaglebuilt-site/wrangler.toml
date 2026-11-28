@@ -104,6 +104,18 @@ id = "fc1c5c9c4fed405e80eb0b47cd3999c7"
 binding = "BBQ_LEADS"
 id = "15144f3aa21c4ea0946cbad725a1f7b9"
 
+# Short share links. A design shares as the whole island encoded into the
+# URL - 567 to 1250 characters for the sample layouts, more with equipment -
+# which is what put a wall of base64 into a customer's email. The code is
+# stored here and /s/<id> redirects to the same #d= URL the designer has
+# always read, so every link ever shared still works and the designer's boot
+# path did not have to change. Keyed both ways: share:<id> holds the code,
+# hash:<sha256> holds the id, so the same island always shares as the same
+# link instead of minting a new one each time.
+[[kv_namespaces]]
+binding = "EAGLE_SHARES"
+id = "709d991f346346ef93e1c8f15a6164a1"
+
 # Quarter-hourly. These arrive about one a month, so this is about a lead
 # not sitting unseen for half a day rather than about throughput.
 [triggers]
