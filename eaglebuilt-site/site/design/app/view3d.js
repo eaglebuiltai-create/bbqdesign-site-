@@ -8,6 +8,62 @@ import { islandBoxes } from "./scene-plan.js";
 
 const TILE = 28;
 
+/* Direction from the island toward the sun, shared by the sky shader and the
+   DirectionalLight so the painted sun and the cast shadows agree. */
+const SUN_DIR = [-0.344, 0.840, 0.420];
+
+/* A lightweight procedural outdoor sky: a large back-faced dome with a
+   zenith/horizon/ground gradient and a soft sun disk. Rendered as the scene
+   background AND fed to PMREMGenerator so reflections read as "outdoors"
+   without shipping any HDRI or binary asset. */
+function makeSky(THREE) {
+  const uniforms = {
+    topColor: { value: new THREE.Color(0x5aa0e6) },
+    horizonColor: { value: new THREE.Color(0xf4f8fc) },
+    groundColor: { value: new THREE.Color(0xd2cabc) },
+    exponent: { value: 0.7 },
+    sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
+    sunColor: { value: new THREE.Color(0xfff4e2) }
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: [
+      "varying vec3 vDir;",
+      "void main() {",
+      "  vec3 center = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;",
+      "  vDir = (modelMatrix * vec4(position, 1.0)).xyz - center;",
+      "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+      "}"
+    ].join("\n"),
+    fragmentShader: [
+      "uniform vec3 topColor;",
+      "uniform vec3 horizonColor;",
+      "uniform vec3 groundColor;",
+      "uniform float exponent;",
+      "uniform vec3 sunDir;",
+      "uniform vec3 sunColor;",
+      "varying vec3 vDir;",
+      "void main() {",
+      "  vec3 dir = normalize(vDir);",
+      "  vec3 col;",
+      "  if (dir.y >= 0.0) col = mix(horizonColor, topColor, pow(clamp(dir.y, 0.0, 1.0), exponent));",
+      "  else col = mix(horizonColor, groundColor, clamp(-dir.y * 3.0, 0.0, 1.0));",
+      "  float s = max(dot(dir, normalize(sunDir)), 0.0);",
+      "  col += sunColor * pow(s, 440.0) * 0.9;",
+      "  col += sunColor * pow(s, 9.0) * 0.12;",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n")
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat);
+  mesh.scale.setScalar(3200);
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
 function noise(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return n - Math.floor(n);
@@ -176,7 +232,7 @@ function brushMap(THREE) {
 
 function solid(THREE, color, metal, rough, extra) {
   return new THREE.MeshStandardMaterial(Object.assign({
-    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.35 : 0.4
+    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.55 : 0.5
   }, extra || {}));
 }
 
@@ -246,19 +302,38 @@ function barrelMesh(THREE, part, mat) {
 export async function createView(canvas, opts) {
   const THREE = await import("three");
   const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
-  const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
   const phone = !!(opts && opts.phone);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, alpha: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  /* Shadow-freeze: the sun and island are static during camera orbit, so the
+     per-frame shadow pass would re-render an identical map every frame. Turn
+     off auto-update and flag needsUpdate only on the frames where casters or
+     the light actually move (initial setup, layout rebuild in sync(), and the
+     sun/shadow-camera move in placeCamera()). The map re-renders once on those
+     frames, then stays frozen through pure orbit. */
+  renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#0e1726");
+  scene.background = new THREE.Color(0x9fb8d6);
+  const sky = makeSky(THREE);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const skyScene = new THREE.Scene();
+  skyScene.add(sky);
+  /* Capture out to a far plane past the dome (radius 3200); fromScene defaults
+     to far=100, which clips the whole sky out and yields a near-black env, so
+     the stainless reflects nothing and crushes to black. */
+  const skyEnv = pmrem.fromScene(skyScene, 0.04, 1, 10000);
+  scene.environment = skyEnv.texture;
+  /* Scale the sky IBL up so the whole scene reads as open midday daylight and
+     the stainless (which gets nearly all its look from reflected environment)
+     catches bright sky instead of crushing to black. */
+  scene.environmentIntensity = 1.1;
+  skyScene.remove(sky);
+  scene.add(sky);
   pmrem.dispose();
   const camera = new THREE.PerspectiveCamera(48, 1, 1, 4000);
   const controls = new OrbitControls(camera, canvas);
@@ -266,19 +341,33 @@ export async function createView(canvas, opts) {
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.minDistance = 45;
   controls.maxDistance = 1800;
-  const sun = new THREE.DirectionalLight(0xfff6ee, 0.72);
+  const sun = new THREE.DirectionalLight(0xfff6ee, 1.25);
   sun.position.set(-80, 160, 90);
   sun.castShadow = true;
   const shadow = phone ? 1024 : 2048;
   sun.shadow.mapSize.set(shadow, shadow);
-  sun.shadow.bias = -0.00035;
+  sun.shadow.bias = -0.00022;
+  sun.shadow.normalBias = 0.5;
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 500;
   scene.add(sun);
-  scene.add(new THREE.AmbientLight(0xd0d8e4, 0.55));
+  /* Outdoor fill: cool sky from above, warm bounce from the patio below, so
+     shadowed faces keep detail and nothing is crushed to black. */
+  scene.add(new THREE.HemisphereLight(0xdcebfb, 0x9a8f7e, 1.05));
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
+  /* A large invisible plane under the island that only renders the shadow the
+     sun casts, grounding the island with a soft contact shadow. ShadowMaterial
+     keeps the patio decal and grid visible through it. */
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShadowMaterial({ opacity: 0.26 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  ground.receiveShadow = true;
+  scene.add(ground);
   let grid = null;
   function showGrid(cx, cz, span) {
     const size = Math.max(120, Math.ceil(span * 1.2 / 12) * 12);
@@ -320,10 +409,10 @@ export async function createView(canvas, opts) {
         color: "#d8e0ea",
         map: brushMap(THREE),
         metalness: 0.9,
-        roughness: 0.35,
+        roughness: 0.32,
         anisotropy: 0.35,
         anisotropyRotation: Math.PI / 2,
-        envMapIntensity: 1.05
+        envMapIntensity: 1.5
       });
     }
     if (metal[mat]) {
@@ -426,14 +515,23 @@ export async function createView(canvas, opts) {
     sun.shadow.camera.right = span;
     sun.shadow.camera.top = span;
     sun.shadow.camera.bottom = -span;
-    sun.position.set(cx - span * 0.45, ty + span * 1.1, cz + span * 0.55);
+    const sd = span * 1.4;
+    sun.position.set(cx + SUN_DIR[0] * sd, SUN_DIR[1] * sd, cz + SUN_DIR[2] * sd);
     sun.target.position.set(cx, 18, cz);
     scene.add(sun.target);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = sd * 2.2 + 50;
     sun.shadow.camera.updateProjectionMatrix();
     patio.scale.set(span * 0.62, span * 0.62, 1);
     patio.position.set(cx, 0.04, cz);
+    ground.scale.set(span * 5, span * 5, 1);
+    ground.position.set(cx, 0, cz);
+    sky.position.set(cx, 0, cz);
     showGrid(cx, cz, span);
     controls.update();
+    // Sun position and shadow camera just moved - re-render the frozen shadow
+    // map on the next frame.
+    renderer.shadowMap.needsUpdate = true;
   }
   function loop() {
     if (paused || document.hidden) { frame = 0; return; }
@@ -477,6 +575,9 @@ export async function createView(canvas, opts) {
       }
       const key = (sceneData.bays || []).length + ":" + Math.round(sceneData.cx) + ":" + Math.round(sceneData.cz) + ":" + sceneData.finish + ":" + sceneData.counter;
       if (key !== fitted) { placeCamera(sceneData, false); fitted = key; }
+      // The island casters were just rebuilt (and this is also the first-frame
+      // setup path) - re-render the frozen shadow map on the next frame.
+      renderer.shadowMap.needsUpdate = true;
     },
     start() { paused = false; if (!frame) loop(); },
     stop() { paused = true; if (frame) cancelAnimationFrame(frame); frame = 0; },
