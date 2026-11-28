@@ -889,3 +889,138 @@ test("no binding and no CRM configured are both harmless", async () => {
 });
 
 });
+
+describe("short share links", { concurrency: 1 }, () => {
+
+/* A design shares as the whole island in the URL hash - 567 to 1250
+   characters for the sample layouts. That is what put a wall of base64 into
+   a customer email. /api/share swaps it for a short id and /s/<id> redirects
+   back to the same #d= URL the designer has always read. */
+
+function shareKv() {
+  const store = new Map();
+  return {
+    store,
+    async get(k) { return store.has(k) ? store.get(k) : null; },
+    async put(k, v) { store.set(k, String(v)); }
+  };
+}
+
+let shareIp = 0;
+async function mint(code, kv) {
+  shareIp += 1;
+  const res = await worker.fetch(new Request("https://eaglebuilt.ai/api/share", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://eaglebuilt.ai",
+      "CF-Connecting-IP": "203.0.114." + shareIp
+    },
+    body: JSON.stringify({ code })
+  }), { EAGLE_SHARES: kv });
+  return res.json();
+}
+
+async function open(id, kv) {
+  return worker.fetch(new Request("https://eaglebuilt.ai/s/" + id), { EAGLE_SHARES: kv });
+}
+
+/* Shaped like encodeState() output: base64url of the island. */
+const CODE = "eyJ2Ijo0LCJtIjpbWyJCTFotVFJMUC1EUlctSCIsLTE3OTYsLTEwODRdXX0=";
+
+test("a code comes back as a short link", async () => {
+  const kv = shareKv();
+  const out = await mint(CODE, kv);
+  assert.equal(out.ok, true);
+  assert.match(out.id, /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$/,
+    "ids avoid 0 1 I L O U so they can be read aloud and typed");
+  assert.equal(out.url, "https://eaglebuilt.ai/s/" + out.id);
+  /* Short enough to live in an email, a text, or a CRM column. */
+  assert.ok(out.url.length < 40, "got " + out.url.length + " characters");
+  assert.equal(await kv.get("share:" + out.id), CODE);
+});
+
+test("the same island always shares as the same link", async () => {
+  const kv = shareKv();
+  const first = await mint(CODE, kv);
+  const second = await mint(CODE, kv);
+  assert.equal(second.id, first.id, "a second share must not mint a second id");
+  const keys = [...kv.store.keys()].filter((k) => k.startsWith("share:"));
+  assert.equal(keys.length, 1, "and must not write a duplicate");
+});
+
+test("different islands get different links", async () => {
+  const kv = shareKv();
+  const a = await mint(CODE, kv);
+  const b = await mint(CODE.replace("eyJ2Ijo0", "eyJ2Ijoz"), kv);
+  assert.notEqual(a.id, b.id);
+});
+
+test("anything that is not a design code is refused", async () => {
+  const kv = shareKv();
+  /* This must never become a general-purpose redirect store - an open one
+     would be a phishing tool wearing our domain. */
+  for (const bad of [
+    "https://example.com/phish",
+    "short",
+    "has spaces in it",
+    "<script>alert(1)</script>",
+    "x".repeat(9000)
+  ]) {
+    const out = await mint(bad, kv);
+    assert.equal(out.ok, false, JSON.stringify(bad.slice(0, 30)) + " should be refused");
+  }
+  assert.equal([...kv.store.keys()].length, 0, "nothing should have been stored");
+});
+
+test("a short link redirects to the design the designer already understands", async () => {
+  const kv = shareKv();
+  const out = await mint(CODE, kv);
+  const res = await open(out.id, kv);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"),
+    "https://eaglebuilt.ai/design/app/#d=" + CODE);
+});
+
+test("a trailing slash still opens it, because mail clients add one", async () => {
+  const kv = shareKv();
+  const out = await mint(CODE, kv);
+  const res = await open(out.id + "/", kv);
+  assert.equal(res.headers.get("location"),
+    "https://eaglebuilt.ai/design/app/#d=" + CODE);
+});
+
+test("an unknown or junk id opens the designer rather than erroring", async () => {
+  const kv = shareKv();
+  /* They came here to design something. A 404 helps nobody. */
+  for (const id of ["ZZZZZZZZ", "not-an-id", "..%2F..%2Fetc%2Fpasswd", ""]) {
+    const res = await open(id, kv);
+    assert.equal(res.status, 302, JSON.stringify(id));
+    assert.equal(res.headers.get("location"), "https://eaglebuilt.ai/design/app/",
+      JSON.stringify(id) + " should land on the designer with nothing loaded");
+  }
+
+  /* A plain ../ never even gets here: the URL parser resolves it away, so
+     "/s/../../etc/passwd" is simply the unknown path "/etc/passwd" and is
+     handled like any other 404. Worth pinning so nobody later believes
+     this handler is what stops traversal. */
+  const raw = new URL("https://eaglebuilt.ai/s/../../etc/passwd");
+  assert.equal(raw.pathname, "/etc/passwd");
+  assert.equal(raw.pathname.startsWith("/s/"), false);
+});
+
+test("with no store bound, sharing says so instead of throwing", async () => {
+  const res = await worker.fetch(new Request("https://eaglebuilt.ai/api/share", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://eaglebuilt.ai",
+               "CF-Connecting-IP": "203.0.115.1" },
+    body: JSON.stringify({ code: CODE })
+  }), {});
+  const out = await res.json();
+  assert.equal(out.ok, false);
+  /* And opening one still gets them to the designer. */
+  const opened = await worker.fetch(new Request("https://eaglebuilt.ai/s/ABCD2345"), {});
+  assert.equal(opened.status, 302);
+});
+
+});

@@ -6681,7 +6681,7 @@ const QuickBuild = (() => {
   }
 
   function sendMe(email){
-    const q = priceIt(), link = shareURL(), zip = gateLead().zip || "";
+    const q = priceIt(), link = bestLink(), zip = gateLead().zip || "";
     const payload = Object.assign({}, CONFIG.leadFields, {
       subject: "Quick Build saved — " + email + " — " + money(q.total) + (zip ? " — " + zip : ""),
       lead_stage: "saved a quick build",
@@ -6899,6 +6899,57 @@ function decodeState(str){
 }
 function shareURL(){
   return location.origin + location.pathname + "#d=" + encodeState();
+}
+
+/* ---- short share links -------------------------------------------------
+   shareURL() carries the whole island in the hash: 567 to 1250 characters
+   for the three sample layouts, more once a big one has equipment in it.
+   That is what went into a customer email as a wall of base64 under the
+   sentence "here is your design" - unreadable, awkward to click, and it
+   wraps into nonsense in a text message.
+
+   /api/share swaps the code for a short id; /s/<id> redirects back to the
+   same #d= URL this page has always read. Nothing about loading a design
+   changed, and every link ever shared still works.
+
+   The short link is cached against the exact code it was minted for, so
+   editing the island invalidates it rather than handing someone a link to
+   a different design. With no short link yet - offline, rate limited, still
+   in flight - the long URL is used. It is only ugly; it always works. */
+let shortLink = { code: "", url: "" };
+let shortPending = null;
+
+function ensureShortLink(){
+  const code = encodeState();
+  if (shortLink.code === code) return Promise.resolve(shortLink.url);
+  if (shortPending && shortPending.code === code) return shortPending.p;
+  const p = fetch("/api/share", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code })
+  })
+    .then(r => r.json())
+    .then(d => {
+      if (d && d.ok && d.id){
+        /* Composed here rather than taken from the response, so the link
+           always points at the site the visitor is actually on instead of
+           whatever the worker believes its own origin to be. */
+        const url = location.origin + "/s/" + d.id;
+        shortLink = { code, url };
+        return url;
+      }
+      return "";
+    })
+    .catch(() => "");
+  shortPending = { code, p };
+  return p;
+}
+
+/* The short link when we already have one for exactly this island, the long
+   one otherwise. Never waits - a caller that can afford to waits on
+   ensureShortLink() first. */
+function bestLink(){
+  return (shortLink.code && shortLink.code === encodeState()) ? shortLink.url : shareURL();
 }
 
 /* ==========================================================================
@@ -7210,7 +7261,7 @@ function specText(){
   L.push("  " + "PROJECT TOTAL".padEnd(46) + money(q.total).padStart(10));
   L.push("");
   L.push("Live design link:");
-  L.push(shareURL());
+  L.push(bestLink());
   return L.join("\n");
 }
 
@@ -7452,6 +7503,9 @@ function openModal(){
     toast("Design your island first — then get a quote"); return;
   }
   window.ebTrack && window.ebTrack("quote_open", { pieces: S.mods.length });
+  /* Mint the short link now. Filling this form takes long enough that the
+     link emailed to the customer is the short one by the time they send. */
+  ensureShortLink();
   const q = priceIt(), t = q.t;
   $("#leadSummary").innerHTML =
     `<div class="ql"><span>Island</span><b>${ftin(t.width)} × ${ftin(t.depth)}</b></div>` +
@@ -7487,7 +7541,7 @@ function sendLead(){
     timeline: $("#fWhen").value,
     notes: $("#fNotes").value.trim(),
     estimate: money(priceIt().total),
-    design_link: shareURL(),
+    design_link: bestLink(),
     spec: specText(),
     ts: Date.now(),
     page: location.href.split("#")[0]
@@ -7533,7 +7587,7 @@ function sendLead(){
     /* Their copy. Web3Forms' auto-responder is a paid feature, so instead of an
        email they cannot get, give them the link on screen and a one-tap way to
        send it to themselves from their own mail app. */
-    const link = payload.design_link || shareURL();
+    const link = payload.design_link || bestLink();
     $("#okUrl").value = link;
     $("#btnCopyLink").onclick = () => copyText(link, "Design link copied");
     $("#btnMailMe").onclick = () => {
@@ -7924,13 +7978,17 @@ $("#btnReset").onclick = () => {
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   S.mods = []; S.sel = null; S.nextId = 1; fit(); refresh();
 };
-$("#btnShare").onclick = () => {
+$("#btnShare").onclick = async () => {
   if (!S.mods.length){
     window.ebTrack && window.ebTrack("design_empty_action", { action: "share" });
     toast("Add some components first"); return;
   }
   history.replaceState(null, "", "#d=" + encodeState());
-  copyText(shareURL(), "Shareable design link copied");
+  /* Wait a moment for the short link rather than make them wait on it.
+     copyText falls back to execCommand, so the clipboard still works even
+     if the await costs us the click activation. */
+  await Promise.race([ensureShortLink(), new Promise(r => setTimeout(r, 1800))]);
+  copyText(bestLink(), "Shareable design link copied");
   window.ebTrack && window.ebTrack("design_share", { pieces: S.mods.length });
 };
 $("#btnExport").onclick = exportAll;
@@ -8331,10 +8389,10 @@ function sendToBigScreen(){
       EBGate.require({ title:"Where should we send it?",
         lede:"Add your email and we will send this island to it. Open the link on your computer or iPad to finish." },
         sendToBigScreen);
-    } else copyText(shareURL(), "Design link copied. Open it on your computer or iPad.");
+    } else copyText(bestLink(), "Design link copied. Open it on your computer or iPad.");
     return;
   }
-  const q = priceIt(), link = shareURL();
+  const q = priceIt(), link = bestLink();
   try {
     fetch("/api/confirm", { method:"POST", headers:{ "Content-Type":"application/json" },
       body: JSON.stringify({ kind:"continue", email:lead.email, estimate:money(q.total), design_link:link, image:designShot() })
