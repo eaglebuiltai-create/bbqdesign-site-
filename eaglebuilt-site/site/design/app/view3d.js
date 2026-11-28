@@ -248,7 +248,7 @@ export async function createView(canvas, opts) {
   const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
   const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
   const phone = !!(opts && opts.phone);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !phone, alpha: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
