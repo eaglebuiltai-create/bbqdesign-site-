@@ -87,6 +87,7 @@ const RATE_LIMITS = {
   eagleSpeak: EAGLE.voiceLimits.speakPerWindow, // spoken replies, not session mints
   eagleSession: EAGLE.voiceLimits.sessionPerWindow, // HMAC session mints, separate from speak
   eagleHear: 12,  // server transcription when the browser has no speech API
+  share: 30,     // short links minted for a design, one per share or quote
   eagleMiss: 30   // training notes when a turn does not land
 };
 const hits = new Map();
@@ -215,6 +216,17 @@ export default {
       if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
       return cors(await listMisses(request, env), request, true);
     }
+    if (url.pathname === "/api/share") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await shareSave(request, env, url), request, true);
+    }
+    /* Short share links. Must sit before the asset handler, and the trailing
+       slash form is here because mail clients add one. */
+    if (url.pathname.startsWith("/s/")) {
+      return shareOpen(env, url);
+    }
+
 
     // Anything else with no matching file. Hand back to assets so 404s still
     // look like the site rather than a bare worker error.
@@ -1513,4 +1525,95 @@ function cors(res, request, allowLocal) {
     res.headers.set("Vary", "Origin");
   }
   return res;
+}
+
+
+/* ── short share links ─────────────────────────────────────────
+   A design shares as "#d=" plus the whole island, base64. Real ones run
+   567 to 1250 characters for the three sample layouts, and a big one with
+   equipment goes further. That is what went into a customer email: a
+   sentence, then a wall of base64 nobody can read, click reliably, or paste
+   into a text message without it wrapping into nonsense.
+
+   So the code is stored here and handed back a short id. /s/<id> looks it up
+   and redirects to the same "#d=" URL the designer has always understood.
+   The designer's boot path is untouched: it still reads location.hash and
+   decodes it synchronously, which is why this is a redirect rather than a
+   fetch the page has to wait for. Every "#d=" link ever shared keeps working.
+
+   Same code in, same id out. The hash index means sharing the same island
+   twice gives the same link rather than filling the store with duplicates. */
+const SHARE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ";  // no 0 1 I L O U
+const SHARE_ID_LEN = 8;
+const SHARE_MAX = 8000;   // a redirect Location header has to carry this
+const SHARE_MIN = 20;
+
+function shareId() {
+  const bytes = new Uint8Array(SHARE_ID_LEN);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += SHARE_ALPHABET[b % SHARE_ALPHABET.length];
+  return out;
+}
+
+async function shareHash(code) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* POST /api/share  {code} -> {id, url} */
+async function shareSave(request, env, url) {
+  const kv = env && env.EAGLE_SHARES;
+  if (!kv) return json({ ok: false, error: "not configured" }, 200);
+  if (await limited(request, env, "share")) return json({ ok: false, error: "rate limited" }, 429);
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad json" }, 200); }
+  const code = String((body && body.code) || "").trim();
+
+  /* Exactly the alphabet encodeState() produces. Anything else is not a
+     design, and this must never become a general redirect store. */
+  if (code.length < SHARE_MIN || code.length > SHARE_MAX ||
+      !/^[A-Za-z0-9+/=_-]+$/.test(code)) {
+    return json({ ok: false, error: "bad code" }, 200);
+  }
+
+  const fp = "hash:" + (await shareHash(code));
+  try {
+    const seen = await kv.get(fp);
+    if (seen) return json({ ok: true, id: seen, url: url.origin + "/s/" + seen }, 200);
+  } catch (e) { /* a read failure just means we mint a new one */ }
+
+  let id = "";
+  for (let tries = 0; tries < 4; tries++) {
+    const candidate = shareId();
+    const taken = await kv.get("share:" + candidate);
+    if (!taken) { id = candidate; break; }
+  }
+  if (!id) return json({ ok: false, error: "could not mint an id" }, 200);
+
+  try {
+    await kv.put("share:" + id, code);
+    await kv.put(fp, id);
+  } catch (e) {
+    console.log("share: kv put failed " + String((e && e.message) || e));
+    return json({ ok: false, error: "not saved" }, 200);
+  }
+  return json({ ok: true, id, url: url.origin + "/s/" + id }, 200);
+}
+
+/* GET /s/<id> -> 302 to the long "#d=" URL the designer already reads. */
+async function shareOpen(env, url) {
+  const designer = url.origin + "/design/app/";
+  const kv = env && env.EAGLE_SHARES;
+  const id = url.pathname.slice(3).replace(/\/+$/, "");
+  /* An unknown or malformed id opens the designer rather than erroring. The
+     visitor came here to design something; a 404 helps nobody. */
+  if (!kv || !new RegExp("^[" + SHARE_ALPHABET + "]{1,16}$").test(id)) {
+    return Response.redirect(designer, 302);
+  }
+  let code = null;
+  try { code = await kv.get("share:" + id); } catch (e) { code = null; }
+  if (!code) return Response.redirect(designer, 302);
+  return Response.redirect(designer + "#d=" + code, 302);
 }
