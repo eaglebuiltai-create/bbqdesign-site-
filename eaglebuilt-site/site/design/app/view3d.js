@@ -18,9 +18,9 @@ const SUN_DIR = [-0.344, 0.840, 0.420];
    without shipping any HDRI or binary asset. */
 function makeSky(THREE) {
   const uniforms = {
-    topColor: { value: new THREE.Color(0x4a8bd8) },
-    horizonColor: { value: new THREE.Color(0xeef3f8) },
-    groundColor: { value: new THREE.Color(0xc2b8a6) },
+    topColor: { value: new THREE.Color(0x5aa0e6) },
+    horizonColor: { value: new THREE.Color(0xf4f8fc) },
+    groundColor: { value: new THREE.Color(0xd2cabc) },
     exponent: { value: 0.7 },
     sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
     sunColor: { value: new THREE.Color(0xfff4e2) }
@@ -232,7 +232,7 @@ function brushMap(THREE) {
 
 function solid(THREE, color, metal, rough, extra) {
   return new THREE.MeshStandardMaterial(Object.assign({
-    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.35 : 0.4
+    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.55 : 0.5
   }, extra || {}));
 }
 
@@ -307,7 +307,7 @@ export async function createView(canvas, opts) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
@@ -316,8 +316,15 @@ export async function createView(canvas, opts) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const skyScene = new THREE.Scene();
   skyScene.add(sky);
-  const skyEnv = pmrem.fromScene(skyScene, 0.04);
+  /* Capture out to a far plane past the dome (radius 3200); fromScene defaults
+     to far=100, which clips the whole sky out and yields a near-black env, so
+     the stainless reflects nothing and crushes to black. */
+  const skyEnv = pmrem.fromScene(skyScene, 0.04, 1, 10000);
   scene.environment = skyEnv.texture;
+  /* Scale the sky IBL up so the whole scene reads as open midday daylight and
+     the stainless (which gets nearly all its look from reflected environment)
+     catches bright sky instead of crushing to black. */
+  scene.environmentIntensity = 1.1;
   skyScene.remove(sky);
   scene.add(sky);
   pmrem.dispose();
@@ -327,7 +334,7 @@ export async function createView(canvas, opts) {
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.minDistance = 45;
   controls.maxDistance = 1800;
-  const sun = new THREE.DirectionalLight(0xfff6ee, 1.0);
+  const sun = new THREE.DirectionalLight(0xfff6ee, 1.25);
   sun.position.set(-80, 160, 90);
   sun.castShadow = true;
   const shadow = phone ? 1024 : 2048;
@@ -339,7 +346,7 @@ export async function createView(canvas, opts) {
   scene.add(sun);
   /* Outdoor fill: cool sky from above, warm bounce from the patio below, so
      shadowed faces keep detail and nothing is crushed to black. */
-  scene.add(new THREE.HemisphereLight(0xcfe0f2, 0x8c8172, 0.75));
+  scene.add(new THREE.HemisphereLight(0xdcebfb, 0x9a8f7e, 1.05));
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
@@ -395,10 +402,10 @@ export async function createView(canvas, opts) {
         color: "#d8e0ea",
         map: brushMap(THREE),
         metalness: 0.9,
-        roughness: 0.35,
+        roughness: 0.32,
         anisotropy: 0.35,
         anisotropyRotation: Math.PI / 2,
-        envMapIntensity: 1.05
+        envMapIntensity: 1.5
       });
     }
     if (metal[mat]) {
