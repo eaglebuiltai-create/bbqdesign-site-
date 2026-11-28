@@ -590,6 +590,36 @@ export async function createView(canvas, opts) {
       controls.target.copy(target);
       controls.update();
     },
+    /* Render one export frame at sheet size and return it as a PNG data URL.
+       The on-screen stage is phone-sized (~400x700), so the default WebGL export
+       otherwise came out far smaller than the 3200x2000 plan and elevation
+       sheets. Size the renderer to the sheet, widen the camera to the sheet
+       aspect and re-frame the island so it fills it, render, then read
+       toDataURL in the SAME JS task - no await/rAF between setSize/render and
+       the read, so the non-preserveDrawingBuffer back buffer is still valid (the
+       same non-black invariant captureFrame relies on). Finally restore the
+       on-screen size via resize() so the live view is unchanged. The backing
+       store is sheetW/H times the renderer pixel ratio, so it lands at
+       sheetW x sheetH on a 1x display and 2x that where plan/elevation also
+       double, staying consistent with them. */
+    captureSheet(sheetW, sheetH) {
+      const pos = camera.position.clone();
+      const target = controls.target.clone();
+      const w = Math.max(2, Math.round(sheetW || 1600));
+      const h = Math.max(2, Math.round(sheetH || 1000));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      if (lastScene) placeCamera(lastScene, true);
+      controls.update();
+      renderer.render(scene, camera);
+      const url = canvas.toDataURL("image/png");
+      camera.position.copy(pos);
+      controls.target.copy(target);
+      resize();
+      controls.update();
+      return url;
+    },
     resize
   };
 }
