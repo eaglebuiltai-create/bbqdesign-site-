@@ -332,7 +332,8 @@ export async function createView(canvas, opts) {
   sun.castShadow = true;
   const shadow = phone ? 1024 : 2048;
   sun.shadow.mapSize.set(shadow, shadow);
-  sun.shadow.bias = -0.00035;
+  sun.shadow.bias = -0.00022;
+  sun.shadow.normalBias = 0.5;
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 500;
   scene.add(sun);
@@ -340,6 +341,17 @@ export async function createView(canvas, opts) {
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
+  /* A large invisible plane under the island that only renders the shadow the
+     sun casts, grounding the island with a soft contact shadow. ShadowMaterial
+     keeps the patio decal and grid visible through it. */
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShadowMaterial({ opacity: 0.26 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  ground.receiveShadow = true;
+  scene.add(ground);
   let grid = null;
   function showGrid(cx, cz, span) {
     const size = Math.max(120, Math.ceil(span * 1.2 / 12) * 12);
@@ -487,12 +499,17 @@ export async function createView(canvas, opts) {
     sun.shadow.camera.right = span;
     sun.shadow.camera.top = span;
     sun.shadow.camera.bottom = -span;
-    sun.position.set(cx - span * 0.45, ty + span * 1.1, cz + span * 0.55);
+    const sd = span * 1.4;
+    sun.position.set(cx + SUN_DIR[0] * sd, SUN_DIR[1] * sd, cz + SUN_DIR[2] * sd);
     sun.target.position.set(cx, 18, cz);
     scene.add(sun.target);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = sd * 2.2 + 50;
     sun.shadow.camera.updateProjectionMatrix();
     patio.scale.set(span * 0.62, span * 0.62, 1);
     patio.position.set(cx, 0.04, cz);
+    ground.scale.set(span * 5, span * 5, 1);
+    ground.position.set(cx, 0, cz);
     sky.position.set(cx, 0, cz);
     showGrid(cx, cz, span);
     controls.update();
