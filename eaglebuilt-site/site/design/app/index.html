@@ -484,7 +484,13 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 @media (max-width:820px), (max-height:520px){
   header{padding:8px 10px;gap:9px;flex-wrap:wrap}
   .brand .wm span{display:none}
-  .hbtns .lbl{display:none}
+  /* Stacked under the icon rather than hidden. Five unlabelled outline
+     icons in a row is how a download button goes missing on a phone - and
+     the red one is the quote button, which should never be a mystery. At
+     9px the whole row is about 270px, so it still fits one line on a 375
+     wide screen. */
+  .hbtns .btn{flex-direction:column;gap:1px;padding:5px 6px;line-height:1}
+  .hbtns .lbl{display:block;font-size:9px;letter-spacing:.02em;font-weight:600}
   .btn{padding:8px 10px}
   main{flex-direction:column}
   aside{width:100%!important;flex:0 0 auto!important;border:none!important;border-top:1px solid var(--line)!important;max-height:52vh}
@@ -2970,7 +2976,7 @@ function sizeCanvas(cv){
      proportions mean fit() wastes nothing, and DPR 3 keeps the dimension
      text sharp once it is squeezed onto six inches of paper. */
   if (PRINT_CANVAS){
-    DPR = 3; CW = PRINT_CANVAS.w; CH = PRINT_CANVAS.h;
+    DPR = PRINT_CANVAS.dpr || 3; CW = PRINT_CANVAS.w; CH = PRINT_CANVAS.h;
     cv.width = CW * DPR; cv.height = CH * DPR;
     return;
   }
@@ -7117,16 +7123,43 @@ function downloadCanvas(cv, name){
   a.download = name; a.href = cv.toDataURL("image/png");
   document.body.appendChild(a); a.click(); a.remove();
 }
+/* The sheet an export is drawn on, instead of whatever the screen happens
+   to be. A phone stage is about 375 css px wide and the dimension text is
+   drawn at a fixed pixel size, so an exported elevation came out with the
+   callouts printed on top of each other and the footer running off the
+   right edge. That is what a customer received.
+
+   Landscape, because an elevation is wide - the print sheet is portrait
+   Letter and the wrong shape for this. DPR 2 rather than the 3 printing
+   uses: 1600x1000 at 3 is a 14-megapixel canvas, which is close enough to
+   what iOS will refuse that it is not worth the extra sharpness. */
+const EXPORT_SHEET = { w: 1600, h: 1000, dpr: 2 };
+
 function exportAll(){
   if (!S.mods.length){
     window.ebTrack && window.ebTrack("design_empty_action", { action: "export" });
     toast("Add some components first"); return;
   }
   const keep = S.sel, pieceCount = S.mods.length; S.sel = null;
-  draw2d(); downloadCanvas(c2d, "eaglebuilt-plan.png");
+
+  /* Same mechanism printing uses, and restored the same way. */
+  const keptView = { s: view2d.s, ox: view2d.ox, oy: view2d.oy };
+  PRINT_CANVAS = EXPORT_SHEET;
+  const restoreScreen = () => {
+    PRINT_CANVAS = null;
+    view2d.s = keptView.s; view2d.ox = keptView.ox; view2d.oy = keptView.oy;
+  };
+
+  /* Size the canvas to the sheet, fit the island to THAT rather than to the
+     window, then draw it fitted. */
+  draw2d(); fit(); draw2d();
+  downloadCanvas(c2d, "eaglebuilt-plan.png");
   drawEl();
   setTimeout(() => {
     downloadCanvas(cEl, "eaglebuilt-elevation.png");
+    /* Back to the screen before the 3D view: it carries no dimension text,
+       so it has never had this problem and does not need the bigger canvas. */
+    restoreScreen();
     if (!(document.body.dataset.gl === "1" && glApi)) render3d();
     setTimeout(() => {
       downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
