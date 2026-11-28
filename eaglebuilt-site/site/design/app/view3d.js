@@ -18,10 +18,10 @@ const SUN_DIR = [-0.344, 0.840, 0.420];
    without shipping any HDRI or binary asset. */
 function makeSky(THREE) {
   const uniforms = {
-    topColor: { value: new THREE.Color(0x2f72c8) },
-    horizonColor: { value: new THREE.Color(0xe8eef5) },
-    groundColor: { value: new THREE.Color(0x8a8072) },
-    exponent: { value: 0.85 },
+    topColor: { value: new THREE.Color(0x4a8bd8) },
+    horizonColor: { value: new THREE.Color(0xeef3f8) },
+    groundColor: { value: new THREE.Color(0xc2b8a6) },
+    exponent: { value: 0.7 },
     sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
     sunColor: { value: new THREE.Color(0xfff4e2) }
   };
@@ -307,7 +307,7 @@ export async function createView(canvas, opts) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
@@ -339,7 +339,7 @@ export async function createView(canvas, opts) {
   scene.add(sun);
   /* Outdoor fill: cool sky from above, warm bounce from the patio below, so
      shadowed faces keep detail and nothing is crushed to black. */
-  scene.add(new THREE.HemisphereLight(0xbcd3f0, 0x6b6050, 0.5));
+  scene.add(new THREE.HemisphereLight(0xcfe0f2, 0x8c8172, 0.75));
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
