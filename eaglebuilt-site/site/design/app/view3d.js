@@ -307,7 +307,7 @@ export async function createView(canvas, opts) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
@@ -327,7 +327,7 @@ export async function createView(canvas, opts) {
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.minDistance = 45;
   controls.maxDistance = 1800;
-  const sun = new THREE.DirectionalLight(0xfff6ee, 0.72);
+  const sun = new THREE.DirectionalLight(0xfff6ee, 1.0);
   sun.position.set(-80, 160, 90);
   sun.castShadow = true;
   const shadow = phone ? 1024 : 2048;
@@ -337,7 +337,9 @@ export async function createView(canvas, opts) {
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 500;
   scene.add(sun);
-  scene.add(new THREE.AmbientLight(0xd0d8e4, 0.55));
+  /* Outdoor fill: cool sky from above, warm bounce from the patio below, so
+     shadowed faces keep detail and nothing is crushed to black. */
+  scene.add(new THREE.HemisphereLight(0xbcd3f0, 0x6b6050, 0.5));
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
