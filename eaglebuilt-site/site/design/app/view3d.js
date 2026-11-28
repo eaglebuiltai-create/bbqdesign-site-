@@ -20,7 +20,7 @@ function makeSky(THREE) {
   const uniforms = {
     topColor: { value: new THREE.Color(0x5aa0e6) },
     horizonColor: { value: new THREE.Color(0xf4f8fc) },
-    groundColor: { value: new THREE.Color(0xd2cabc) },
+    groundColor: { value: new THREE.Color(0x9a9a9a) },
     exponent: { value: 0.7 },
     sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
     sunColor: { value: new THREE.Color(0xfff4e2) }
@@ -181,24 +181,16 @@ function patioMesh(THREE) {
   c.width = 256;
   c.height = 256;
   const g = c.getContext("2d");
+  /* A neutral grey wash reading as matte concrete, darkening softly toward the
+     centre so the island sits in a shallow pool of ambient occlusion. No tan
+     tint and no painted paver joints: the floor is plain concrete grey, and the
+     cast contact shadow comes from the ShadowMaterial plane below. */
   const wash = g.createRadialGradient(128, 128, 20, 128, 128, 128);
-  wash.addColorStop(0, "rgba(58,54,50,0.42)");
-  wash.addColorStop(0.55, "rgba(36,34,32,0.22)");
-  wash.addColorStop(1, "rgba(14,23,38,0)");
+  wash.addColorStop(0, "rgba(60,60,62,0.30)");
+  wash.addColorStop(0.55, "rgba(72,72,74,0.14)");
+  wash.addColorStop(1, "rgba(154,154,154,0)");
   g.fillStyle = wash;
   g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = "rgba(28,26,24,0.16)";
-  g.lineWidth = 1;
-  for (let i = 0; i < 8; i++) {
-    g.beginPath();
-    g.moveTo(0, 18 + i * 32);
-    g.lineTo(256, 14 + i * 32);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(16 + i * 32, 0);
-    g.lineTo(12 + i * 32, 256);
-    g.stroke();
-  }
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(
@@ -369,20 +361,17 @@ export async function createView(canvas, opts) {
   ground.receiveShadow = true;
   scene.add(ground);
   let grid = null;
-  function showGrid(cx, cz, span) {
-    const size = Math.max(120, Math.ceil(span * 1.2 / 12) * 12);
-    const divs = Math.max(8, Math.round(size / 12));
+  /* The debug floor grid is intentionally OFF in the 3D view: the ground reads
+     as plain concrete and the island edges separate on their own value. (The 2D
+     plan keeps its own grid - that is a different renderer in index.html.) Any
+     grid left from an earlier build is torn down and none is added back. */
+  function showGrid() {
     if (grid) {
       scene.remove(grid);
       grid.geometry.dispose();
       grid.material.dispose();
+      grid = null;
     }
-    grid = new THREE.GridHelper(size, divs, 0x8aa0bc, 0x6c849c);
-    grid.material.transparent = true;
-    grid.material.opacity = 0.055;
-    grid.material.depthWrite = false;
-    grid.position.set(cx, 0.02, cz);
-    scene.add(grid);
   }
   const root = new THREE.Group();
   scene.add(root);
