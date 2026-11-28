@@ -5367,8 +5367,18 @@ function syncControls(){
   $$("#addons .toggle").forEach(el => el.classList.toggle("on", !!S.addons[el.dataset.a]));
 }
 
-/* ?gl=1 swaps the software rasterizer for the WebGL view. Off unless asked. */
-const USE_GL = /(?:^|[?&])gl=1(?:&|$)/.test(location.search);
+/* The WebGL view is the default. Force it with ?gl=1, force the software
+   rasterizer with ?gl=0, otherwise use WebGL when the device can run it. */
+function webglSupported(){
+  try {
+    const c = document.createElement("canvas");
+    return !!(window.WebGL2RenderingContext && c.getContext("webgl2")) ||
+           !!(window.WebGLRenderingContext &&
+              (c.getContext("webgl") || c.getContext("experimental-webgl")));
+  } catch (e) { return false; }
+}
+const glForce = /(?:^|[?&])gl=([01])(?:&|$)/.exec(location.search);
+const USE_GL = glForce ? glForce[1] === "1" : webglSupported();
 let glApi = null, glFailed = false, glGen = 0, glLoading = null;
 function glPhone(){
   return matchMedia("(max-width: 860px)").matches || /iPhone|iPad|Android/i.test(navigator.userAgent);
@@ -7157,12 +7167,24 @@ function exportAll(){
   drawEl();
   setTimeout(() => {
     downloadCanvas(cEl, "eaglebuilt-elevation.png");
-    /* Back to the screen before the 3D view: it carries no dimension text,
-       so it has never had this problem and does not need the bigger canvas. */
-    restoreScreen();
+    /* Keep the export sheet in place through the 3D capture too, so the
+       software-rasterised 3D view (render3d -> sizeCanvas, which honours
+       PRINT_CANVAS) exports at the sheet resolution instead of the phone
+       stage. The WebGL view sizes itself from the DOM stage and ignores
+       PRINT_CANVAS, so it is unaffected either way. Back to the screen only
+       once the capture is done. */
     if (!(document.body.dataset.gl === "1" && glApi)) render3d();
     setTimeout(() => {
+      // 3D export relies on a SYNCHRONOUS capture: active3dCanvas() ->
+      // captureFrame() runs renderer.render() and downloadCanvas() reads
+      // toDataURL() in the SAME JS task. The WebGL renderer is created without
+      // preserveDrawingBuffer, so the drawing buffer is only valid until the
+      // task yields. Do NOT insert an await/Promise/requestAnimationFrame
+      // between active3dCanvas()/captureFrame() and the toDataURL() read, or
+      // the export silently produces a blank (black) PNG. Verified non-black
+      // 2026-11-28.
       downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
+      restoreScreen();
       S.sel = keep; refresh();
       toast("Downloaded plan, elevation and 3D view");
       window.ebTrack && window.ebTrack("design_export", { pieces: pieceCount });
