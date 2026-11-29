@@ -7128,10 +7128,13 @@ function active3dCanvas(){
   render3d();
   return $("#c3d");
 }
-function downloadCanvas(cv, name){
+function downloadDataURL(url, name){
   const a = document.createElement("a");
-  a.download = name; a.href = cv.toDataURL("image/png");
+  a.download = name; a.href = url;
   document.body.appendChild(a); a.click(); a.remove();
+}
+function downloadCanvas(cv, name){
+  downloadDataURL(cv.toDataURL("image/png"), name);
 }
 /* The sheet an export is drawn on, instead of whatever the screen happens
    to be. A phone stage is about 375 css px wide and the dimension text is
@@ -7183,7 +7186,17 @@ function exportAll(){
       // between active3dCanvas()/captureFrame() and the toDataURL() read, or
       // the export silently produces a blank (black) PNG. Verified non-black
       // 2026-11-28.
-      downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
+      /* The WebGL view sizes itself from the on-screen stage, so left alone it
+         exports phone-sized. captureSheet renders one frame at the sheet size
+         and returns the PNG in the same synchronous task (holding the non-black
+         invariant above), then restores the on-screen size itself, so the 3D
+         view matches the plan and elevation sheets. The software path has no
+         such method and already honours PRINT_CANVAS, so it stays as-is. */
+      if (document.body.dataset.gl === "1" && glApi && glApi.captureSheet){
+        downloadDataURL(glApi.captureSheet(EXPORT_SHEET.w, EXPORT_SHEET.h, EXPORT_SHEET.dpr), "eaglebuilt-3d-view.png");
+      } else {
+        downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
+      }
       restoreScreen();
       S.sel = keep; refresh();
       toast("Downloaded plan, elevation and 3D view");
