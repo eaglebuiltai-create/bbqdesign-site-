@@ -71,6 +71,43 @@ describe("webgl view fixtures", () => {
     }
   });
 
+  /* A piece on a return faces along X, so its fz is 0. `bay.fz || 1` read
+     that as 1 and pushed the face half the island depth along Z as well as
+     along X: mostly over the neighbouring bay, and for a piece near the end
+     of a run clean off the island, hanging in space. Reported from the live
+     site 2026-11-29 as "door is off the island" on a U. */
+  test("a bay facing along X keeps its face on its own bay", () => {
+    const bayAt = (fx, fz) => ({
+      x: 40, z: 56, w: fz === 0 ? 32 : 24, d: fz === 0 ? 24 : 32,
+      fx, fz, t: "fridge", mount: "full", cw: 22, cd: 24, ch: 34,
+      faceW: 22, faceY0: 2, faceY1: 33.5
+    });
+    const run = (fx, fz) => islandBoxes({
+      finish: "stucco", counter: "concrete", height: 37.5, slab: 3,
+      barOn: false, barRise: 0,
+      base: [{ x0: 24, y0: 16, x1: 56, y1: 96 }],
+      top: [{ x0: 22, y0: 14, x1: 58, y1: 98 }],
+      bays: [bayAt(fx, fz)]
+    }).filter(b => b.kind === "box" && ["steel", "brushed", "cavity"].includes(b.mat));
+
+    /* facing -X along a return: the face must straddle the bay centre in Z
+       and sit on the wall plane in X */
+    const side = run(-1, 0);
+    assert.ok(side.length > 0);
+    const zs = side.map(b => b.z);
+    const midZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+    assert.ok(Math.abs(midZ - 56) < 1.5,
+      "face drifted " + (midZ - 56).toFixed(1) + "in along the run");
+    for (const b of side) assert.ok(Math.abs(b.x - 24) < 2.5,
+      "face left the wall plane: x=" + b.x.toFixed(1));
+
+    /* and the ordinary front-facing case still works */
+    const front = run(0, 1);
+    assert.ok(front.length > 0);
+    const fz2 = front.map(b => b.z);
+    assert.ok(Math.max(...fz2) > 56, "front face should sit forward of centre");
+  });
+
   test("the webgl module is graphics only and stays behind gl=1", () => {
     const view = readFileSync(new URL("../site/design/app/view3d.js", import.meta.url), "utf8");
     const page = readFileSync(new URL("../site/design/app/index.html", import.meta.url), "utf8");
