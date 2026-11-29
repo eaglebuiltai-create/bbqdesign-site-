@@ -18,10 +18,23 @@ const SUN_DIR = [-0.344, 0.840, 0.420];
    without shipping any HDRI or binary asset. */
 function makeSky(THREE) {
   const uniforms = {
-    topColor: { value: new THREE.Color(0x5aa0e6) },
-    horizonColor: { value: new THREE.Color(0xf4f8fc) },
+    /* The camera pitches DOWN onto the island and frames it tight, so the top
+       of a rendered frame sits only about four degrees above the horizon. At
+       the old exponent of 0.7 that put the visible band at pow(0.074, 0.7) =
+       0.17 - barely a fifth of the way from the near-white horizon to the
+       blue - so the backdrop read as a grey wash and the sky was, in effect,
+       off screen. Measured, not guessed.
+
+       Rather than move the camera and undo the island framing, the gradient
+       comes down to meet it: a horizon that is already pale BLUE instead of
+       near white, a deeper zenith to give the ramp somewhere to go, and a
+       much lower exponent so the blue arrives within a few degrees of the
+       horizon. Same dome also feeds PMREMGenerator, so reflections pick up
+       the sky too. */
+    topColor: { value: new THREE.Color(0x3e86d8) },
+    horizonColor: { value: new THREE.Color(0xdceaf7) },
     groundColor: { value: new THREE.Color(0x9a9a9a) },
-    exponent: { value: 0.7 },
+    exponent: { value: 0.28 },
     sunDir: { value: new THREE.Vector3(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]).normalize() },
     sunColor: { value: new THREE.Color(0xfff4e2) }
   };
