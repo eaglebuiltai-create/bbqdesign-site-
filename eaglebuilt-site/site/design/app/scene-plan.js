@@ -32,8 +32,14 @@ function bayParts(bay, H, slab) {
     p.push({ kind: "barrel", x, z, w, d, y0, h, alongX: !!alongX, mat, flat: !!flat, pw: pw || 2 });
   };
 
-  const f0 = bay.fx || 0;
-  const f1 = bay.fz || 1;
+  /* FRONT is { 0:[0,1], 90:[-1,0], 180:[0,-1], 270:[1,0] }, so a piece on a
+     rotated run has fz === 0 - and `bay.fz || 1` turned that into 1. Every
+     bay on a return then had its face pushed half the island depth along Z
+     as well as along X. Mostly that put a door over the neighbouring bay;
+     on a piece near the end of a run it put the door past the end, hanging
+     off the island. Default only when the value is actually absent. */
+  const f0 = bay.fx == null ? 0 : bay.fx;
+  const f1 = bay.fz == null ? 1 : bay.fz;
   const isX = Math.abs(f0) > 0.5;
   const alongX = !isX;
   const halfDepth = isX ? bay.w / 2 : bay.d / 2;
