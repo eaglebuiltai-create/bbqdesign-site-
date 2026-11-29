@@ -7193,7 +7193,7 @@ function exportAll(){
          view matches the plan and elevation sheets. The software path has no
          such method and already honours PRINT_CANVAS, so it stays as-is. */
       if (document.body.dataset.gl === "1" && glApi && glApi.captureSheet){
-        downloadDataURL(glApi.captureSheet(EXPORT_SHEET.w, EXPORT_SHEET.h), "eaglebuilt-3d-view.png");
+        downloadDataURL(glApi.captureSheet(EXPORT_SHEET.w, EXPORT_SHEET.h, EXPORT_SHEET.dpr), "eaglebuilt-3d-view.png");
       } else {
         downloadCanvas(active3dCanvas(), "eaglebuilt-3d-view.png");
       }

@@ -599,14 +599,22 @@ export async function createView(canvas, opts) {
        the read, so the non-preserveDrawingBuffer back buffer is still valid (the
        same non-black invariant captureFrame relies on). Finally restore the
        on-screen size via resize() so the live view is unchanged. The backing
-       store is sheetW/H times the renderer pixel ratio, so it lands at
-       sheetW x sheetH on a 1x display and 2x that where plan/elevation also
-       double, staying consistent with them. */
-    captureSheet(sheetW, sheetH) {
+       store is sheetW/H times the pixel ratio, so the caller passes the same
+       fixed ratio the plan and elevation sheets use rather than the display
+       ratio, and all three land at exactly the same size. */
+    captureSheet(sheetW, sheetH, sheetRatio) {
       const pos = camera.position.clone();
       const target = controls.target.clone();
       const w = Math.max(2, Math.round(sheetW || 1600));
       const h = Math.max(2, Math.round(sheetH || 1000));
+      /* Pin the device pixel ratio for the capture. setSize multiplies by
+         the renderer's ratio, which is the display's (capped at 2, or 1.5 on
+         a phone) - so without this the sheet came out 1936x1210 on a 1.21x
+         monitor and 2400x1500 on a phone, while the plan and elevation
+         sheets are a fixed 3200x2000. Measured, not assumed. resize() below
+         restores the on-screen size under the restored ratio. */
+      const keepRatio = renderer.getPixelRatio();
+      if (sheetRatio) renderer.setPixelRatio(sheetRatio);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -616,6 +624,7 @@ export async function createView(canvas, opts) {
       const url = canvas.toDataURL("image/png");
       camera.position.copy(pos);
       controls.target.copy(target);
+      if (sheetRatio) renderer.setPixelRatio(keepRatio);
       resize();
       controls.update();
       return url;
