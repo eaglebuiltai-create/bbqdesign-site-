@@ -2085,6 +2085,13 @@ const FRAMES = [
 function frameSpec(){ return FRAMES.find(f => f.k === S.frame) || FRAMES[0]; }
 /* Countertop name trimmed for use mid-sentence: no "— quote add" tail and no
    "(included)" / "(3cm)" parenthetical. */
+/* What the base build rate actually buys as a skin. With stucco selected it
+   IS the finish. Under a veneer it is the prepared substrate the stone goes
+   onto - the veneer is a separate line at its own rate - so calling it
+   stucco there reads as though the customer is paying for both. */
+function baseSkinWord(){
+  return S.finish === "stucco" ? "stucco" : "prepped for veneer";
+}
 function counterShort(){
   const c = COUNTERS.find(x => x.k === S.counter);
   return c ? c.n.replace(/ —.*$/, "").replace(/\s*\([^)]*\)/g, "").toLowerCase() : "concrete";
@@ -5090,7 +5097,7 @@ function priceIt(){
                (S.mountSize === "auto" && runLf >= BUILD.mountSplitLf);
 
   if (runLf > 0){
-    add(frameSpec().n + " — " + counterShort() + " top, stucco", baseCost(runLf), runLf.toFixed(1) + " lf @ " + money(baseRate(runLf)) + "/lf" + (atBaseMin(runLf) ? " · minimum island build" : ""));
+    add(frameSpec().n + " — " + counterShort() + " top, " + baseSkinWord(), baseCost(runLf), runLf.toFixed(1) + " lf @ " + money(baseRate(runLf)) + "/lf" + (atBaseMin(runLf) ? " · minimum island build" : ""));
     if (barLf > 0)
       add(S.bar.rise > 0 ? "High bar backsplash w/ outlets" : "Flush bar overhang at counter height",
           barLf * (S.bar.rise > 0 ? BUILD.barLf : BUILD.overhangLf),
@@ -6122,7 +6129,7 @@ const EagleOne = (() => {
       say(`<span class="eyebrow">Where the money goes</span>
         Two quotes. <b>Equipment ${money(q.eqTotal)}</b> &mdash; the appliances themselves.
         <b>Island build ${money(q.bTotal)}</b> &mdash; ${q.runLf.toFixed(1)} ft of CMU at
-        ${money(baseRate(q.runLf))}/ft with the concrete top, stucco and labor all in, plus outlets,
+        ${money(baseRate(q.runLf))}/ft with the concrete top, ${baseSkinWord()} and labor all in, plus outlets,
         gas lines and mounting. <b style="color:#7FC4FF">${money(q.total)}</b> together.
         The fastest way to move the number is the grill tier.`,
         [{ l:"Show value brands", fn:() => acts.brand("blaze") },
