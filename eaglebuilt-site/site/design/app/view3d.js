@@ -147,6 +147,8 @@ function paintStone(g, height, n, x0, y0, x1, y1, s) {
    lengths are normalised to fill the tile exactly and every stone is drawn
    again at x-n, so it still tiles seamlessly under RepeatWrapping. */
 function stoneWall(g, height, n, o) {
+  if (o.splitP == null) o.splitP = 0;
+  if (o.minPiece == null) o.minPiece = n * 2 / 28;
   let seed = o.seed;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   g.fillStyle = o.mortar;
@@ -171,17 +173,40 @@ function stoneWall(g, height, n, o) {
 
     let x = -rnd() * ws[0];
     for (let i = 0; i < ws.length; i++) {
-      const s = {
-        id: ++id,
-        col: shade(o.palette[Math.floor(rnd() * o.palette.length)], (rnd() - 0.5) * 2 * o.jit),
-        h: 0.55 + rnd() * 0.45,
-        specks: o.specks,
-        speckAmt: o.speckAmt == null ? 0.3 : o.speckAmt,
-        speckLen: o.speckLen == null ? 2 : o.speckLen
-      };
       const a = x + j / 2, b = x + ws[i] - j / 2;
-      paintStone(g, height, n, a, y0 + j / 2, b, y1 - j / 2, s);
-      paintStone(g, height, n, a - n, y0 + j / 2, b - n, y1 - j / 2, s);
+      const top = y0 + j / 2, bot = y1 - j / 2;
+
+      /* Split the cell into stacked pieces now and then, so small stones sit
+         among the long ones and the coursing stops reading as courses. Only
+         worth it where the pieces stay big enough to show a face. */
+      const room = (bot - top) > o.minPiece * 2 + j;
+      const parts = (room && rnd() < o.splitP) ? (rnd() < 0.3 ? 3 : 2) : 1;
+      const cuts = [];
+      if (parts === 1) cuts.push([top, bot]);
+      else {
+        const fr = [];
+        let ft = 0;
+        for (let p = 0; p < parts; p++) { const v = 0.6 + rnd() * 0.8; fr.push(v); ft += v; }
+        let yy = top;
+        for (let p = 0; p < parts; p++) {
+          const next = p === parts - 1 ? bot : yy + (bot - top) * fr[p] / ft;
+          cuts.push([yy + (p ? j / 2 : 0), next - (p < parts - 1 ? j / 2 : 0)]);
+          yy = next;
+        }
+      }
+
+      for (const [cy0, cy1] of cuts) {
+        const s = {
+          id: ++id,
+          col: shade(o.palette[Math.floor(rnd() * o.palette.length)], (rnd() - 0.5) * 2 * o.jit),
+          h: 0.55 + rnd() * 0.45,
+          specks: o.specks,
+          speckAmt: o.speckAmt == null ? 0.3 : o.speckAmt,
+          speckLen: o.speckLen == null ? 2 : o.speckLen
+        };
+        paintStone(g, height, n, a, cy0, b, cy1, s);
+        paintStone(g, height, n, a - n, cy0, b - n, cy1, s);
+      }
       x += ws[i];
     }
   }
@@ -253,6 +278,7 @@ const PAINTERS = {
   cult(g, height, n) {
     stoneWall(g, height, n, {
       seed: 23, mortar: "#9A8D76", joint: n / 90, courseH: n * 5.5 / 28, courseJit: 0.46,
+      splitP: 0.5, minPiece: n * 1.9 / 28,
       wMin: n * 3.5 / 28, wMax: n * 15 / 28, jit: 0.13,
       specks: 18, speckAmt: 0.17, speckLen: 5,
       palette: ["#E4D7BC", "#D3C3A4", "#EFE6D0", "#C4B393", "#DCCDB0", "#B8AC95",
@@ -264,6 +290,7 @@ const PAINTERS = {
   flag(g, height, n) {
     stoneWall(g, height, n, {
       seed: 51, mortar: "#8B8069", joint: n / 56, courseH: n * 9 / 28, courseJit: 0.44,
+      splitP: 0.22, minPiece: n * 3 / 28,
       wMin: n * 10 / 28, wMax: n * 26 / 28, jit: 0.12,
       specks: 30, speckAmt: 0.14, speckLen: 11,
       palette: ["#CFC5B0", "#B9AE98", "#DED5C0", "#A2937B", "#C2B69F", "#AFA794"]
