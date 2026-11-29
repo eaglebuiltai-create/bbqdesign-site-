@@ -69,14 +69,122 @@ function noise(x, y) {
   return n - Math.floor(n);
 }
 
-function paint(draw) {
+/* Stone wants more pixels than a flat finish. At the 28in tile a 128px map
+   leaves a ledgestone course about 12 pixels tall, which cannot show a joint
+   and a lit edge at the same time - which is why the old ledgestone read as a
+   flat grid. */
+const RES = { stack: 256, cult: 256, flag: 256 };
+
+function paint(draw, n) {
   const c = document.createElement("canvas");
-  c.width = 128;
-  c.height = 128;
+  c.width = n;
+  c.height = n;
   const g = c.getContext("2d");
-  const height = new Float32Array(128 * 128);
-  draw(g, height, 128);
-  return { color: c, height };
+  const height = new Float32Array(n * n);
+  draw(g, height, n);
+  return { color: c, height, n };
+}
+
+/* Move a hex colour toward white (amt > 0) or black (amt < 0). */
+function shade(hex, amt) {
+  const v = parseInt(hex.slice(1), 16);
+  const ch = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(c => {
+    const t = amt > 0 ? 255 : 0;
+    return Math.round(c + (t - c) * Math.abs(amt));
+  });
+  return "rgb(" + ch[0] + "," + ch[1] + "," + ch[2] + ")";
+}
+
+/* One stone, drawn from a spec so the wrapped copy at x-n is identical.
+   A vertical gradient plus a lit top edge and a shadowed bottom edge is what
+   separates stone from a filled rectangle; the height field carries the same
+   relief so the normal map shows the joint and the bevel. */
+function paintStone(g, height, n, x0, y0, x1, y1, s) {
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  const grad = g.createLinearGradient(0, y0, 0, y1);
+  grad.addColorStop(0, shade(s.col, 0.06));
+  grad.addColorStop(0.45, s.col);
+  grad.addColorStop(1, shade(s.col, -0.10));
+  g.fillStyle = grad;
+  g.fillRect(x0, y0, w, h);
+
+  /* Grain within the stone, so a big slab is not one flat wash. Soft and
+     elongated: short high-contrast dots read as dirt on a large flagstone,
+     which is exactly how the first attempt looked. */
+  for (let k = 0; k < s.specks; k++) {
+    const px = x0 + noise(s.id, k * 2 + 1) * w;
+    const py = y0 + noise(k * 2 + 3, s.id) * h;
+    g.fillStyle = shade(s.col, (noise(s.id + k, 7) - 0.5) * s.speckAmt);
+    g.fillRect(px, py, 1 + noise(k, s.id) * s.speckLen, 1);
+  }
+
+  g.fillStyle = shade(s.col, 0.11);
+  g.fillRect(x0, y0, w, 1);
+  g.fillStyle = shade(s.col, -0.19);
+  g.fillRect(x0, y1 - 1, w, 1);
+  /* the ends: a shadow down the right of each stone and a catch of light
+     down the left is what separates one piece from its neighbour */
+  g.fillStyle = shade(s.col, -0.27);
+  g.fillRect(x1 - 1, y0, 1, h);
+  g.fillStyle = shade(s.col, 0.13);
+  g.fillRect(x0, y0, 1, h);
+
+  const X0 = Math.max(0, Math.round(x0)), X1 = Math.min(n, Math.round(x1));
+  const Y0 = Math.max(0, Math.round(y0)), Y1 = Math.min(n, Math.round(y1));
+  for (let y = Y0; y < Y1; y++) {
+    const vb = (y >= Y1 - 2) ? 0.55 : (y <= Y0 ? 0.8 : 1);
+    for (let x = X0; x < X1; x++) {
+      const hb = (x >= X1 - 2) ? 0.6 : (x <= X0 ? 0.82 : 1);
+      height[y * n + x] = s.h * Math.min(vb, hb);
+    }
+  }
+}
+
+/* A coursed stone wall that reads as veneer rather than as a tiled grid:
+   stones vary in length along the course, courses vary in height, and each
+   stone takes its own colour off the palette. Course heights and stone
+   lengths are normalised to fill the tile exactly and every stone is drawn
+   again at x-n, so it still tiles seamlessly under RepeatWrapping. */
+function stoneWall(g, height, n, o) {
+  let seed = o.seed;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = o.mortar;
+  g.fillRect(0, 0, n, n);
+  const j = o.joint;
+  let id = 0;
+
+  const rows = Math.max(2, Math.round(n / o.courseH));
+  const hs = [];
+  let tot = 0;
+  for (let r = 0; r < rows; r++) { const v = 1 + (rnd() - 0.5) * 2 * o.courseJit; hs.push(v); tot += v; }
+  for (let r = 0; r < rows; r++) hs[r] = hs[r] * n / tot;
+
+  let y = 0;
+  for (let r = 0; r < rows; r++) {
+    const y0 = y, y1 = y + hs[r];
+    y = y1;
+    const ws = [];
+    let wt = 0;
+    while (wt < n) { const w = o.wMin + rnd() * (o.wMax - o.wMin); ws.push(w); wt += w; }
+    for (let i = 0; i < ws.length; i++) ws[i] = ws[i] * n / wt;
+
+    let x = -rnd() * ws[0];
+    for (let i = 0; i < ws.length; i++) {
+      const s = {
+        id: ++id,
+        col: shade(o.palette[Math.floor(rnd() * o.palette.length)], (rnd() - 0.5) * 2 * o.jit),
+        h: 0.55 + rnd() * 0.45,
+        specks: o.specks,
+        speckAmt: o.speckAmt == null ? 0.3 : o.speckAmt,
+        speckLen: o.speckLen == null ? 2 : o.speckLen
+      };
+      const a = x + j / 2, b = x + ws[i] - j / 2;
+      paintStone(g, height, n, a, y0 + j / 2, b, y1 - j / 2, s);
+      paintStone(g, height, n, a - n, y0 + j / 2, b - n, y1 - j / 2, s);
+      x += ws[i];
+    }
+  }
 }
 
 function brick(g, height, n, color, mortar, h, w) {
@@ -125,14 +233,51 @@ const PAINTERS = {
       height[y * n + x] = noise(i, 8) * 0.55;
     }
   },
-  stack(g, height, n) { brick(g, height, n, (r, c) => ["#7a756b", "#585449", "#93897a", "#635f58"][(r + c) & 3], "#3e3b36", 14, 36); },
-  cult(g, height, n) { brick(g, height, n, (r, c) => ["#8a7f71", "#6b6157", "#a2937f", "#5e564c"][(r * 3 + c) & 3], "#4a453f", 28, 32); },
-  flag(g, height, n) { brick(g, height, n, (r, c) => ["#9a9086", "#7c7468", "#afa598", "#6e675c"][(r + c * 2) & 3], "#5c564e", 36, 52); },
+  /* Ledgestone, off the grey-and-tan stacked job: thin dry-stacked courses,
+     no real mortar - the line between courses is a shadow, so the joint is
+     hairline and dark and the stone does the work. Warm greys with gold and
+     buff running through them, not the flat brown-grey this used to be. */
+  stack(g, height, n) {
+    stoneWall(g, height, n, {
+      seed: 7, mortar: "#6a6358", joint: n / 110, courseH: n * 2.4 / 28, courseJit: 0.34,
+      wMin: n * 5 / 28, wMax: n * 15 / 28, jit: 0.12,
+      specks: 8, speckAmt: 0.24, speckLen: 5,
+      palette: ["#A9A08C", "#8C8578", "#B9AE93", "#7E7668", "#9A9183", "#C0B49A",
+               "#6E6A61", "#A8977A"]
+    });
+  },
+  /* Fieldstone, off the cream limestone jobs: buff and cream with gold in it,
+     a tight joint the colour of the stone beside it, and a wide spread of
+     stone sizes in every course - small near-square pieces packed between
+     long ones, which is what stops it reading as courses at all. */
+  cult(g, height, n) {
+    stoneWall(g, height, n, {
+      seed: 23, mortar: "#9A8D76", joint: n / 90, courseH: n * 5.5 / 28, courseJit: 0.46,
+      wMin: n * 3.5 / 28, wMax: n * 15 / 28, jit: 0.13,
+      specks: 18, speckAmt: 0.17, speckLen: 5,
+      palette: ["#E4D7BC", "#D3C3A4", "#EFE6D0", "#C4B393", "#DCCDB0", "#B8AC95",
+               "#E9DCC2", "#CBBA9C"]
+    });
+  },
+  /* Flagstone: the same warm family but big irregular slabs, laid with a
+     visible joint. Courses vary enough in height that the coursing breaks. */
+  flag(g, height, n) {
+    stoneWall(g, height, n, {
+      seed: 51, mortar: "#8B8069", joint: n / 56, courseH: n * 9 / 28, courseJit: 0.44,
+      wMin: n * 10 / 28, wMax: n * 26 / 28, jit: 0.12,
+      specks: 30, speckAmt: 0.14, speckLen: 11,
+      palette: ["#CFC5B0", "#B9AE98", "#DED5C0", "#A2937B", "#C2B69F", "#AFA794"]
+    });
+  },
   brickw(g, height, n) { brick(g, height, n, (r, c) => ["#f1ede5", "#e9e4db", "#e7e2d8", "#c7c7c0"][(r + c) & 3], "#ddd6cc", 12, 28); },
   brick(g, height, n) { brick(g, height, n, (r, c) => ["#8c4a38", "#7a3e2e", "#a05b44", "#6e3a2c"][(r + c) & 3], "#c4b2a4", 12, 28); },
   tile(g, height, n) { brick(g, height, n, (r, c) => ["#3b4350", "#2a2f38", "#6b7480"][(r + c) & 2], "#1c2128", 32, 56); },
   concrete(g, height, n) { speckle(g, height, n, "#6a7078", (i) => (i % 4 ? "#8b929a" : "#4e545c"), 900); },
   concretew(g, height, n) { speckle(g, height, n, "#c9c4ba", (i) => (i % 3 ? "#ddd8ce" : "#9e978c"), 800); },
+  /* Light and dark grey, either side of the standard mid grey, so the three
+     read as one concrete family rather than three unrelated colours. */
+  concretelg(g, height, n) { speckle(g, height, n, "#b4b9bf", (i) => (i % 4 ? "#c9ced3" : "#949aa1"), 850); },
+  concretedg(g, height, n) { speckle(g, height, n, "#4a5058", (i) => (i % 4 ? "#5e656d" : "#363b42"), 850); },
   concrete2(g, height, n) { speckle(g, height, n, "#6a7078", (i) => (i % 4 ? "#90979f" : "#525860"), 700); },
   granite(g, height, n) { speckle(g, height, n, "#5a5f66", (i) => ["#3e434a", "#8b919a", "#2c3036", "#6a7078"][i & 3], 2400); },
   quartz(g, height, n) { speckle(g, height, n, "#e4e1d8", (i) => (i % 5 ? "#f4f2ec" : "#b9b4aa"), 1800); },
@@ -142,21 +287,22 @@ const PAINTERS = {
 
 function mapsFor(THREE, key) {
   const painter = PAINTERS[key] || PAINTERS.stucco;
-  const painted = paint(painter);
+  const painted = paint(painter, RES[key] || 128);
+  const N = painted.n;
   const color = new THREE.CanvasTexture(painted.color);
   color.wrapS = color.wrapT = THREE.RepeatWrapping;
   color.colorSpace = THREE.SRGBColorSpace;
   const n = document.createElement("canvas");
-  n.width = 128;
-  n.height = 128;
+  n.width = N;
+  n.height = N;
   const g = n.getContext("2d");
-  const img = g.createImageData(128, 128);
+  const img = g.createImageData(N, N);
   const h = painted.height;
-  const at = (x, y) => h[((y + 128) % 128) * 128 + ((x + 128) % 128)];
-  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+  const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = at(x + 1, y) - at(x - 1, y);
     const dy = at(x, y + 1) - at(x, y - 1);
-    const i = (y * 128 + x) * 4;
+    const i = (y * N + x) * 4;
     img.data[i] = 128 + dx * 90;
     img.data[i + 1] = 128 - dy * 90;
     img.data[i + 2] = 220;
@@ -166,11 +312,25 @@ function mapsFor(THREE, key) {
   const normal = new THREE.CanvasTexture(n);
   normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
   const rough = document.createElement("canvas");
-  rough.width = 128;
-  rough.height = 128;
+  rough.width = N;
+  rough.height = N;
   const rg = rough.getContext("2d");
   rg.fillStyle = key === "quartz" || key === "granite" || key === "quartzite" ? "#6a6a6a" : "#b4b4b4";
-  rg.fillRect(0, 0, 128, 128);
+  rg.fillRect(0, 0, N, N);
+  /* On stone the mortar should read rougher than the stone faces, otherwise
+     the whole wall takes the same sheen and the joints disappear under a
+     low sun. The height field already separates the two. */
+  if (RES[key]) {
+    const ri = rg.createImageData(N, N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const v = h[y * N + x];
+      const r = v > 0.1 ? 150 + Math.round(v * 40) : 232;
+      const i = (y * N + x) * 4;
+      ri.data[i] = ri.data[i + 1] = ri.data[i + 2] = r;
+      ri.data[i + 3] = 255;
+    }
+    rg.putImageData(ri, 0, 0);
+  }
   const roughness = new THREE.CanvasTexture(rough);
   roughness.wrapS = roughness.wrapT = THREE.RepeatWrapping;
   return { map: color, normalMap: normal, roughnessMap: roughness };
