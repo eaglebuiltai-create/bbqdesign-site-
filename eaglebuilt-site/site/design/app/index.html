@@ -7157,11 +7157,20 @@ function exportAll(){
 
   /* Same mechanism printing uses, and restored the same way. */
   const keptView = { s: view2d.s, ox: view2d.ox, oy: view2d.oy };
+  const keptPrint = PRINT;
   PRINT_CANVAS = EXPORT_SHEET;
   const restoreScreen = () => {
     PRINT_CANVAS = null;
     view2d.s = keptView.s; view2d.ox = keptView.ox; view2d.oy = keptView.oy;
   };
+
+  /* The plan and elevation are documents someone BUILDS from, so export them in
+     the light print palette (the same swap the Print button uses) rather than
+     the dark on-screen render. That makes all three exported sheets a coherent
+     light set, matching the light-sky 3D capture, which is left as-is. The print
+     state is saved here and restored before the 3D capture so the on-screen UI
+     looks unchanged afterwards. */
+  setPrint(true);
 
   /* Size the canvas to the sheet, fit the island to THAT rather than to the
      window, then draw it fitted. */
@@ -7170,6 +7179,9 @@ function exportAll(){
   drawEl();
   setTimeout(() => {
     downloadCanvas(cEl, "eaglebuilt-elevation.png");
+    /* Plan and elevation captured; drop back to the saved palette so the 3D
+       capture (already light) and the on-screen UI are unaffected. */
+    setPrint(keptPrint);
     /* Keep the export sheet in place through the 3D capture too, so the
        software-rasterised 3D view (render3d -> sizeCanvas, which honours
        PRINT_CANVAS) exports at the sheet resolution instead of the phone
