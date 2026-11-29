@@ -325,7 +325,87 @@ const PAINTERS = {
   tilep(g, height, n) { brick(g, height, n, (r, c) => ["#9a8f80", "#b5ab9c", "#7e7568"][(r + c) & 2], "#6a6156", 40, 40); }
 };
 
+/* Photographs of EagleBuilt's own finished walls, cropped to nothing but
+   stone, lighting flattened and made to wrap. INCHES is how much wall one
+   tile covers, estimated from course heights in the source photo - it is the
+   dial to turn if the stone reads too big or too small on the island.
+
+   Only the two finishes we have a square-on, evenly-lit photo of are here.
+   Flagstone and the brick and tile finishes stay procedural rather than be
+   faked from a photo of something else. */
+const PHOTO = {
+  cult:  { src: "/design/app/tex/stone-fieldstone.jpg", inches: 40 },
+  stack: { src: "/design/app/tex/stone-ledgestone.jpg", inches: 22 }
+};
+
+/* A photo gives colour only. Derive the relief from its own luminance: dark
+   is recessed joint, light is a stone face catching the sun. Crude next to a
+   scanned normal map, but it tracks the real stone instead of a pattern. */
+function withPhoto(THREE, base, spec) {
+  const { map: color, normalMap: normal, roughnessMap: roughness } = base;
+  /* One tile covers spec.inches of wall; the UVs are already scaled to TILE
+     inches, so the repeat makes up the difference. */
+  const rep = TILE / spec.inches;
+  color.repeat.set(rep, rep);
+  normal.repeat.set(rep, rep);
+  roughness.repeat.set(rep, rep);
+
+  const img = new Image();
+  img.onload = () => {
+    color.image = img;
+    color.colorSpace = THREE.SRGBColorSpace;
+    color.needsUpdate = true;
+    const N = img.width;
+    const c = document.createElement("canvas");
+    c.width = N; c.height = N;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, N, N).data;
+    const h = new Float32Array(N * N);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      h[p] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    }
+    const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+    const nc = document.createElement("canvas");
+    nc.width = N; nc.height = N;
+    const ng = nc.getContext("2d");
+    const nimg = ng.createImageData(N, N);
+    const rc = document.createElement("canvas");
+    rc.width = N; rc.height = N;
+    const rg = rc.getContext("2d");
+    const rimg = rg.createImageData(N, N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const dx = at(x + 2, y) - at(x - 2, y);
+      const dy = at(x, y + 2) - at(x, y - 2);
+      const i = (y * N + x) * 4;
+      nimg.data[i] = 128 + dx * 150;
+      nimg.data[i + 1] = 128 - dy * 150;
+      nimg.data[i + 2] = 215;
+      nimg.data[i + 3] = 255;
+      /* joints sit in shadow, so the darker it is the rougher we call it */
+      const r = 150 + Math.round((1 - h[y * N + x]) * 80);
+      rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = r;
+      rimg.data[i + 3] = 255;
+    }
+    ng.putImageData(nimg, 0, 0);
+    rg.putImageData(rimg, 0, 0);
+    normal.image = nc; normal.needsUpdate = true;
+    roughness.image = rc; roughness.needsUpdate = true;
+  };
+  img.onerror = () => {
+    /* keep the procedural maps already in place */
+    console.warn("stone photo did not load, staying procedural: " + spec.src);
+  };
+  img.src = spec.src;
+  return base;
+}
+
 function mapsFor(THREE, key) {
+  const base = mapsProcedural(THREE, key);
+  return PHOTO[key] ? withPhoto(THREE, base, PHOTO[key]) : base;
+}
+
+function mapsProcedural(THREE, key) {
   const painter = PAINTERS[key] || PAINTERS.stucco;
   const painted = paint(painter, RES[key] || 128);
   const N = painted.n;
@@ -623,7 +703,13 @@ export async function createView(canvas, opts) {
       roughness: mat.endsWith("Edge") ? 0.2 : (polished ? 0.22 : 0.84),
       clearcoat: polished ? 0.4 : 0,
       clearcoatRoughness: 0.3,
-      envMapIntensity: polished ? 0.85 : 0.4
+      /* A photograph already carries its own light and colour. Letting the
+         blue sky dome light it as hard as a flat procedural surface washed
+         the warmth straight out: the limestone tile averages R-B +25, but
+         rendered it came back at -4 to -18, i.e. colder than neutral. Less
+         environment on the photo finishes keeps the stone the colour it is
+         in the photograph. */
+      envMapIntensity: polished ? 0.85 : (PHOTO[finish] ? 0.18 : 0.4)
     });
   }
   function tileUVs(geo, w, h) {
