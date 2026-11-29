@@ -3675,18 +3675,53 @@ function drawEl(){
   const H = S.height, TH = slabThk(), OH = S.overhang;
   const headroom = 24;                                  // hoods + the title band
   const panelH = H + headroom;                          // inches drawn per elevation
-  const gapIn  = 36;                                    // inches of space for dims + labels
+  const ROW_GAP = 132;                                  // px under each run for dims + labels
   const maxLen = Math.max.apply(null, R.map(r => r.len)) + OH * 2;
-  const totalH = R.length * (panelH + gapIn);
-  const s = clamp(Math.min((CW - 210) / maxLen, (CH - 70) / totalH), 0.25, 14) * viewEl.z;
+  /* Fixed pixels, not inches: what has to clear between two columns is the
+     stack of dimension text hanging off the left of a run (out to about
+     X(-OH) - 62 plus its label) and the grade line overshooting the right. */
+  const COL_GAP = 140;
 
-  const x0 = 104 + viewEl.ox;
-  const sheetH = totalH * s;
-  let baseY = Math.max(52 + panelH * s, (CH - sheetH) / 2 + panelH * s) + viewEl.oy;
+  /* Lay the runs out in whichever grid draws them biggest. One column is
+     right for one or two runs, but three stacked on a landscape sheet left
+     two thirds of it empty - a U-shape filled about a quarter of the frame
+     with the drawing shrunk to suit. Measured, not assumed. */
+  let lay = null;
+  for (let cols = 1; cols <= R.length; cols++) {
+    const rows = Math.ceil(R.length / cols);
+    const sc = Math.min(((CW - 210) - (cols - 1) * COL_GAP) / (cols * maxLen),
+                        ((CH - 70) - rows * ROW_GAP) / (rows * panelH));
+    if (sc > 0 && (!lay || sc > lay.sc)) lay = { cols, rows, sc };
+  }
+  const s = clamp(lay.sc, 0.25, 14) * viewEl.z;
+
+  /* Pack the columns to the longest run IN each column rather than to the
+     longest run anywhere: a U has short legs beside a long front, and
+     spacing every column to the front run left the short ones ending early
+     with the slack stranded on the right. */
+  const colLen = [];
+  R.forEach((run, idx) => {
+    const c = idx % lay.cols, w = run.len + OH * 2;
+    if (!(colLen[c] > w)) colLen[c] = w;
+  });
+  const colX = [];
+  colLen.forEach((w, c) => { colX[c] = c === 0 ? 0 : colX[c - 1] + colLen[c - 1] * s + COL_GAP; });
+  const sheetW = colX[colLen.length - 1] + colLen[colLen.length - 1] * s;
+  const rowPitch = panelH * s + ROW_GAP;
+  const sheetH = lay.rows * rowPitch;
+
+  /* Centre the INK, not the island: the dimension stack hangs about 104px
+     off the left of a run while the grade line overshoots the right by about
+     26, so centring the runs themselves still left the sheet looking
+     weighted to one side. */
+  const REACH_L = 104, REACH_R = 26;
+  const x0 = Math.max(REACH_L, (CW - (sheetW + REACH_L + REACH_R)) / 2 + REACH_L) + viewEl.ox;
+  const topY = Math.max(52 + panelH * s, (CH - sheetH) / 2 + panelH * s) + viewEl.oy;
 
   R.forEach((run, idx) => {
-    drawElevation(run, x0, baseY, s, idx, R.length, gapIn * s);
-    baseY += (panelH + gapIn) * s;
+    const col = idx % lay.cols, row = (idx / lay.cols) | 0;
+    drawElevation(run, x0 + colX[col], topY + row * rowPitch,
+                  s, idx, R.length, ROW_GAP);
   });
 
   // sheet note
