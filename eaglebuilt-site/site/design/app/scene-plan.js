@@ -5,7 +5,7 @@
  */
 
 export const FINISH_KEYS = ["stucco", "stack", "cult", "flag", "brickw", "brick", "tile"];
-export const COUNTER_KEYS = ["concrete", "concretew", "concrete2", "granite", "quartz", "quartzite", "tilep"];
+export const COUNTER_KEYS = ["concrete", "concretew", "concretelg", "concretedg", "concrete2", "granite", "quartz", "quartzite", "tilep"];
 
 function addRects(parts, rects, y0, y1, mat) {
   for (const r of rects || []) {

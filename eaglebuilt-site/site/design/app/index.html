@@ -2012,6 +2012,12 @@ const BUILD = {
 const COUNTERS = [
   { k:"concrete",  n:"Color concrete (included)", p:0, th:3,    c:"#8E9298", c2:"#A6AAB0" },
   { k:"concretew", n:"White concrete (included)", p:0, th:3,    c:"#D2CFC7", c2:"#E8E5DD" },
+  /* Light and dark grey sit either side of the standard mid grey above, so
+     the greys read as one family of the same poured concrete rather than as
+     three unrelated colours. Same price, same 3" slab - only the pigment
+     changes, which is exactly how it is ordered. */
+  { k:"concretelg", n:"Light grey concrete (included)", p:0, th:3, c:"#B7BCC2", c2:"#CFD3D8" },
+  { k:"concretedg", n:"Dark grey concrete (included)",  p:0, th:3, c:"#4E545C", c2:"#636A73" },
   /* Poured thinner over a steel-stud frame, where a 3" slab is unnecessary
      weight. Still poured in place, still colored. */
   { k:"concrete2", n:"2\" color concrete — lighter", p:0, th:2, c:"#8E9298", c2:"#A6AAB0" },
@@ -2035,12 +2041,17 @@ function slabThk(){
    saved before this still open on the right material. */
 const FINISHES = [
   { k:"stucco", n:"Stucco (included)",         p:0,  sw:["#CFC8BC","#9A948A","#E2DDD4","#7E7A73"] },
-  { k:"stack",  n:"Ledgestone veneer",         p:35, pat:{ h:2.75, w:[7,15],  joint:0.35, jit:.13 },
-                sw:["#7A756B","#585449","#93897A","#635F58","#8A8478","#4E4B44"] },
-  { k:"cult",   n:"Fieldstone veneer",         p:35, pat:{ h:6.5,  w:[6,13],  joint:1.0,  jit:.19 },
-                sw:["#8A7F71","#6B6157","#A2937F","#5E564C","#94897B","#776C60"] },
-  { k:"flag",   n:"Flagstone veneer",          p:38, pat:{ h:9,    w:[13,26], joint:0.8,  jit:.15 },
-                sw:["#9A9086","#7C7468","#AFA598","#6E675C","#8B8377","#A29685"] },
+  /* Swatches and coursing taken off photographs of our own finished jobs, so
+     the 2D, the elevation and the 3D all show the stone we actually install.
+     Ledgestone is dry-stacked - a hairline shadow between courses, not a
+     mortar joint - and the limestone fieldstone is laid with a tight joint
+     the colour of the stone, which is why it reads as a wall and not a grid. */
+  { k:"stack",  n:"Ledgestone veneer",         p:35, pat:{ h:2.4,  w:[5,15],  joint:0.15, jit:.14 },
+                sw:["#A9A08C","#8C8578","#B9AE93","#7E7668","#9A9183","#C0B49A"] },
+  { k:"cult",   n:"Fieldstone veneer",         p:35, pat:{ h:5.5,  w:[3.5,15],joint:0.35, jit:.15 },
+                sw:["#E4D7BC","#D3C3A4","#EFE6D0","#C4B393","#DCCDB0","#B8AC95"] },
+  { k:"flag",   n:"Flagstone veneer",          p:38, pat:{ h:9,    w:[10,26], joint:0.55, jit:.14 },
+                sw:["#CFC5B0","#B9AE98","#DED5C0","#A2937B","#C2B69F","#AFA794"] },
   /* Chalk White — painted / limewashed brick. Same coursing as red brick, but the
      joints stay pale and the palette is mostly off-whites with the odd grey brick
      so it breaks up the way a whitewashed wall actually does. */
