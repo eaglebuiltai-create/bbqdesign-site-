@@ -7,13 +7,14 @@ const noteSchema = z.object({
   body: z.string().min(1).max(5000),
 });
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { session, error } = await requireSession();
   if (error) return error;
 
-  const lead = await prisma.lead.findUnique({ where: { id: params.id } });
+  const lead = await prisma.lead.findUnique({ where: { id } });
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   let body: unknown;
@@ -34,14 +35,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const note = await prisma.note.create({
     data: {
       body: parsed.data.body.trim(),
-      leadId: params.id,
+      leadId: id,
       authorId: (session!.user as { id?: string }).id,
     },
     include: { author: { select: { id: true, name: true, email: true } } },
   });
 
   await prisma.lead.update({
-    where: { id: params.id },
+    where: { id },
     data: { updatedAt: new Date() },
   });
 

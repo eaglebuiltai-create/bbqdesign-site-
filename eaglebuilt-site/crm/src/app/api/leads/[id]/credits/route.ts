@@ -15,13 +15,14 @@ const creditSchema = z.object({
   reason: z.string().min(1, "Say what it is for").max(200),
 });
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { session, error } = await requireSession();
   if (error) return error;
 
-  const lead = await prisma.lead.findUnique({ where: { id: params.id } });
+  const lead = await prisma.lead.findUnique({ where: { id } });
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
   let body: unknown;
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const { amount, reason } = parsed.data;
   if (amount < 0) {
     const { _sum } = await prisma.credit.aggregate({
-      where: { leadId: params.id },
+      where: { leadId: id },
       _sum: { amount: true },
     });
     const balance = _sum.amount ?? 0;
@@ -61,14 +62,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     data: {
       amount,
       reason: reason.trim(),
-      leadId: params.id,
+      leadId: id,
       authorId: (session!.user as { id?: string }).id,
     },
     include: { author: { select: { id: true, name: true, email: true } } },
   });
 
   await prisma.lead.update({
-    where: { id: params.id },
+    where: { id },
     data: { updatedAt: new Date() },
   });
 

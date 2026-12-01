@@ -12,7 +12,7 @@ const ingestSchema = z.object({
   zip: z.string().max(20).optional().nullable(),
   name: z.string().max(200).optional().nullable(),
   phone: z.string().max(40).optional().nullable(),
-  designSummary: z.union([z.string(), z.record(z.unknown())]).optional().nullable(),
+  designSummary: z.union([z.string(), z.record(z.string(), z.unknown())]).optional().nullable(),
   source: z.string().max(100).optional(),
 });
 
