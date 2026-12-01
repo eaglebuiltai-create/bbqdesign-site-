@@ -1024,3 +1024,70 @@ test("with no store bound, sharing says so instead of throwing", async () => {
 });
 
 });
+
+describe("www host redirect", { concurrency: 1 }, () => {
+
+/* www.eaglebuilt.ai 301s (or 308s) to the apex, keeping the path and query.
+   The destination origin is hardcoded. Building it with
+   `new URL(pathname + search, "https://eaglebuilt.ai")` is an open
+   redirect: https://www.eaglebuilt.ai//evil.com would land on https://evil.com/. */
+
+async function hit(url, opts = {}) {
+  return worker.fetch(new Request(url, opts), {});
+}
+
+test("GET www keeps the path and query on the apex", async () => {
+  const res = await hit("https://www.eaglebuilt.ai/design-eagle/?utm=foo");
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "https://eaglebuilt.ai/design-eagle/?utm=foo");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=86400");
+});
+
+test("POST www is 308 so the body is replayed on the apex", async () => {
+  const res = await hit("https://www.eaglebuilt.ai/api/chat-lead", { method: "POST" });
+  assert.equal(res.status, 308);
+  assert.equal(res.headers.get("location"), "https://eaglebuilt.ai/api/chat-lead");
+});
+
+test("a local request with Host www still goes to the hardcoded apex", async () => {
+  const res = await hit("http://127.0.0.1:8787/contact/?ref=1", {
+    headers: { Host: "www.eaglebuilt.ai" }
+  });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("location"), "https://eaglebuilt.ai/contact/?ref=1");
+});
+
+test("the apex itself is not redirected", async () => {
+  const res = await hit("https://eaglebuilt.ai/design-eagle/");
+  assert.notEqual(res.status, 301);
+  assert.notEqual(res.status, 308);
+  assert.equal(res.headers.get("location"), null);
+});
+
+test("protocol-relative paths stay on eaglebuilt.ai", async () => {
+  /* These are the shapes Aikido flags, and the ones a phishing page would use. */
+  const cases = [
+    ["https://www.eaglebuilt.ai//evil.com", "https://eaglebuilt.ai//evil.com"],
+    ["https://www.eaglebuilt.ai//evil.com/login", "https://eaglebuilt.ai//evil.com/login"],
+    ["https://www.eaglebuilt.ai//evil.com?x=1", "https://eaglebuilt.ai//evil.com?x=1"],
+    ["https://www.eaglebuilt.ai///evil.com", "https://eaglebuilt.ai///evil.com"],
+    ["https://www.eaglebuilt.ai/\\evil.com", "https://eaglebuilt.ai//evil.com"]
+  ];
+  for (const [from, want] of cases) {
+    const res = await hit(from);
+    const loc = res.headers.get("location");
+    assert.equal(res.status, 301, from);
+    assert.equal(loc, want, from);
+    const dest = new URL(loc);
+    assert.equal(dest.protocol, "https:");
+    assert.equal(dest.hostname, "eaglebuilt.ai", from + " must not leave the apex, got " + loc);
+  }
+});
+
+test("the old constructor would have sent //evil.com off-site (pin the bug)", () => {
+  const url = new URL("https://www.eaglebuilt.ai//evil.com/login");
+  const unsafe = new URL(url.pathname + url.search, "https://eaglebuilt.ai");
+  assert.equal(unsafe.hostname, "evil.com", "if this fails, the documented bug no longer reproduces");
+});
+
+});

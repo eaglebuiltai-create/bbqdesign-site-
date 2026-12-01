@@ -113,7 +113,12 @@ export default {
        replayed rather than dropped. */
     const hostHeader = (request.headers.get("Host") || "").split(":")[0].toLowerCase();
     if (url.hostname === "www.eaglebuilt.ai" || hostHeader === "www.eaglebuilt.ai") {
-      const dest = new URL(url.pathname + url.search, "https://eaglebuilt.ai");
+      /* Set path and query on a hardcoded origin. Do not use
+         `new URL(pathname + search, "https://eaglebuilt.ai")`: a path like
+         //evil.com is a protocol-relative URL and would 301 off-site. */
+      const dest = new URL("https://eaglebuilt.ai");
+      dest.pathname = url.pathname;
+      dest.search = url.search;
       const status = request.method === "GET" || request.method === "HEAD" ? 301 : 308;
       return new Response(null, {
         status,
