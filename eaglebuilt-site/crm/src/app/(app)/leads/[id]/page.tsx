@@ -16,10 +16,12 @@ export const dynamic = "force-dynamic";
 export default async function LeadDetailPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  /* Next 15 hands params to the page as a promise. */
+  const { id } = await params;
   const lead = await prisma.lead.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       notes: {
         orderBy: { createdAt: "desc" },

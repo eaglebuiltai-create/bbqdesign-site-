@@ -5,7 +5,7 @@ import { requireApiKey, requireSession } from "@/lib/api-auth";
 
 /** One saved design: fetch it to reopen, rename it, or delete it. */
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 async function authorize(req: NextRequest) {
   const keyError = requireApiKey(req);
@@ -17,11 +17,12 @@ async function authorize(req: NextRequest) {
 
 /** GET — the full record, `code` included, because this is the one that reopens it. */
 export async function GET(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const auth = await authorize(req);
   if (!auth.ok) return auth.error;
 
   const design = await prisma.design.findUnique({
-    where: { id: params.id },
+    where: { id },
     select: {
       id: true, name: true, code: true, summary: true,
       createdAt: true, updatedAt: true,
@@ -36,6 +37,7 @@ const renameSchema = z.object({ name: z.string().min(1, "Give the design a name"
 
 /** PATCH — rename. The payload is never edited here; the designer owns that. */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const auth = await authorize(req);
   if (!auth.ok) return auth.error;
 
@@ -54,11 +56,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     );
   }
 
-  const exists = await prisma.design.findUnique({ where: { id: params.id }, select: { id: true } });
+  const exists = await prisma.design.findUnique({ where: { id }, select: { id: true } });
   if (!exists) return NextResponse.json({ error: "Design not found" }, { status: 404 });
 
   const design = await prisma.design.update({
-    where: { id: params.id },
+    where: { id },
     data: { name: parsed.data.name.trim() },
     select: { id: true, name: true, summary: true, createdAt: true, updatedAt: true },
   });
@@ -67,12 +69,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
 /** DELETE — a sold job's drawing, so this is deliberately session-only. */
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { error } = await requireSession();
   if (error) return error;
 
-  const exists = await prisma.design.findUnique({ where: { id: params.id }, select: { id: true } });
+  const exists = await prisma.design.findUnique({ where: { id }, select: { id: true } });
   if (!exists) return NextResponse.json({ error: "Design not found" }, { status: 404 });
 
-  await prisma.design.delete({ where: { id: params.id } });
+  await prisma.design.delete({ where: { id } });
   return NextResponse.json({ ok: true });
 }

@@ -12,14 +12,16 @@ type SearchParams = { status?: string; q?: string };
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: SearchParams;
+  searchParams: Promise<SearchParams>;
 }) {
-  const statusParam = searchParams.status;
+  /* Next 15 hands searchParams to the page as a promise. */
+  const sp = await searchParams;
+  const statusParam = sp.status;
   const status =
     statusParam && LEAD_STATUSES.includes(statusParam as LeadStatusValue)
       ? (statusParam as string)
       : undefined;
-  const q = searchParams.q?.trim() || undefined;
+  const q = sp.q?.trim() || undefined;
   const leads = await listLeads({ status: status as string | undefined, q });
 
   return (

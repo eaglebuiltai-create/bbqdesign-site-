@@ -15,14 +15,15 @@ const updateSchema = z.object({
   nextFollowUp: z.string().datetime().optional().nullable().or(z.literal("")),
 });
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { error } = await requireSession();
   if (error) return error;
 
   const lead = await prisma.lead.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       notes: {
         orderBy: { createdAt: "desc" },
@@ -35,6 +36,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 }
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { error } = await requireSession();
   if (error) return error;
 
@@ -63,7 +65,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   try {
     const lead = await prisma.lead.update({
-      where: { id: params.id },
+      where: { id },
       data: {
         ...(data.email !== undefined ? { email: data.email.toLowerCase().trim() } : {}),
         ...(data.zip !== undefined ? { zip: data.zip.trim() } : {}),
@@ -84,11 +86,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
   const { error } = await requireSession();
   if (error) return error;
 
   try {
-    await prisma.lead.delete({ where: { id: params.id } });
+    await prisma.lead.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
