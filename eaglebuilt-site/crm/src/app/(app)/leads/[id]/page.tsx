@@ -40,7 +40,7 @@ export default async function LeadDetailPage({
     <div className="space-y-6">
       <div>
         <Link href="/leads" className="text-sm font-medium text-blue-800 hover:underline">
-          â Back to leads
+          ← Back to leads
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold text-slate-900">
@@ -59,7 +59,7 @@ export default async function LeadDetailPage({
           </div>
         </div>
         <p className="mt-1 text-sm text-slate-500">
-          Created {format(lead.createdAt, "MMM d, yyyy h:mm a")} Â· Updated{" "}
+          Created {format(lead.createdAt, "MMM d, yyyy h:mm a")} · Updated{" "}
           {format(lead.updatedAt, "MMM d, yyyy h:mm a")}
         </p>
       </div>
@@ -95,7 +95,7 @@ export default async function LeadDetailPage({
                   <p className="mt-2 text-xs text-slate-500">
                     {format(note.createdAt, "MMM d, yyyy h:mm a")}
                     {note.author
-                      ? ` Â· ${note.author.name || note.author.email}`
+                      ? ` · ${note.author.name || note.author.email}`
                       : ""}
                   </p>
                 </li>
