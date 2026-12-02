@@ -103,3 +103,20 @@ model Design {
 
   @@index([leadId])
 }
+
+/// One row per address that has been sent the automatic welcome. The unique
+/// email is the guard: the row is claimed before the send, so two signups
+/// arriving together cannot both mail the same person, and nobody is ever
+/// welcomed twice. Not related to Lead on purpose - deleting a lead must not
+/// make its address eligible for a second welcome.
+///
+/// `status` is pending | sent | failed. A failed one is not retried; it is
+/// noted on the lead so John can reply by hand.
+model WelcomeEmail {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  leadId    String?
+  variant   String
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+}

@@ -294,3 +294,45 @@ kinds of event — gate signup, Quick Build save (`quick_build`) and the finishe
 quote (`designer_quote`, carrying estimate, timeline, notes and spec). The fire
 pit, fireplace and backyard tools still send only the gate signup. Worth
 levelling up if those tools start producing leads.
+
+---
+
+## Automatic welcome email (added 2026-12-02, ships switched off)
+
+Each new opt-in gets one short email from John: thanks for trying the designer,
+what are you planning, and an offer to send a layout back. The text is in
+`src/lib/welcome.ts`; the sending is in `src/lib/welcome-send.ts`; ingest
+(`POST /api/leads` with the API key) calls it after the lead is stored.
+
+Three versions, chosen from the lead's ZIP:
+
+| ZIP | Version |
+|---|---|
+| inside the build area (`src/lib/service-area.ts`) | layout, then a site visit |
+| anywhere else | design and a budget to take to a local builder; says we do not install there |
+| missing or unreadable | asks what city; promises nothing either way |
+
+Who gets it: gate signups (`... designer`), `design-landing`, and `bbqdesign ...`
+leads. Who does not: quotes, quick builds, "sent to computer", chat, Design
+Eagle and the ads landing form (a later step, or a request that wants a real
+answer); any address that already had a lead; `@eaglebuilt.ai` and test
+addresses; leads typed into the CRM by hand. One per address, ever, enforced by
+the unique email on the `WelcomeEmail` table.
+
+Each send adds a note to the lead ("Auto-reply sent: welcome (build area).").
+A failed send adds a note saying so and is not retried.
+
+**To turn it on**, set both in Vercel (Production) and redeploy:
+
+| Env var | Value |
+|---|---|
+| `RESEND_API_KEY` | the same key the Worker uses (`eaglebuilt.ai` is already verified there) |
+| `WELCOME_EMAIL_ENABLED` | `1` |
+
+**To turn it off**, remove `WELCOME_EMAIL_ENABLED` and redeploy.
+
+Mail goes out as `John Simpson <info@eaglebuilt.ai>`, plain text, replies to
+`info@`, with a BCC to `info@` so the thread is in the inbox when they answer.
+
+Tests: `npm test` in `crm/`. The ZIP list is a copy of the Worker's, and the
+site's own `npm test` fails if the two drift.

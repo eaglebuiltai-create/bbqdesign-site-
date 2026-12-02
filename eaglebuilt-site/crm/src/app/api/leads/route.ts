@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiKey, requireSession } from "@/lib/api-auth";
 import { LEAD_STATUSES } from "@/lib/constants";
+import { sendWelcome } from "@/lib/welcome-send";
 
 const ingestSchema = z.object({
   email: z.string().email(),
@@ -89,6 +90,14 @@ export async function POST(req: NextRequest) {
           : null,
     },
   });
+
+  /* The automatic welcome, for ingested leads only - one John types in by hand
+     is someone he is already talking to. after() runs it once the response
+     has gone, so the Worker's 8-second wait on this route never includes a
+     mail send, and sendWelcome cannot throw. */
+  if (isIngest) {
+    after(() => sendWelcome(lead));
+  }
 
   return NextResponse.json({ lead }, { status: 201 });
 }

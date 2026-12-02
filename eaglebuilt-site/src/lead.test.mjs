@@ -1091,3 +1091,15 @@ test("the old constructor would have sent //evil.com off-site (pin the bug)", ()
 });
 
 });
+
+test("the CRM's copy of the service area matches the Worker's", async () => {
+  /* The CRM picks which welcome email a new lead gets from this list. It is
+     built by Vercel from crm/ alone and cannot import the Worker's module, so
+     it carries a copy. If this fails: paste the ZIPs from src/service-area.js
+     into crm/src/lib/service-area.ts. */
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(new URL("../crm/src/lib/service-area.ts", import.meta.url), "utf8");
+  const set = text.slice(text.indexOf("new Set(["), text.indexOf("]);"));
+  const copied = (set.match(/"\d{5}"/g) || []).map((z) => z.slice(1, -1)).sort();
+  assert.deepEqual(copied, [...SERVICE_ZIPS].sort());
+});
