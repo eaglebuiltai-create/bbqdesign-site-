@@ -74,6 +74,21 @@ First recordings need a little traffic before they appear. The first thing
 worth doing is filtering to `area = service` — otherwise the queue is almost
 all people who can never buy.
 
+**The first deploy did not record anything, and said so only in the console.**
+`site/_headers` pins a deliberately tight CSP, and `clarity.ms` was not on the
+allowlist, so the browser refused the script:
+
+```
+Loading the script 'https://www.clarity.ms/tag/zdah7jmdr5' violates the
+following Content Security Policy directive: "script-src 'self' ..."
+```
+
+Three directives needed it, not one — `script-src` for the tag,
+`connect-src` for the upload, `img-src` for the pixel. Worth remembering that
+this failure is **silent**: the tag is present in the page, the config is
+right, the deploy succeeds, and nothing records. Only a browser console says
+otherwise, which is why a live check beats a green deploy.
+
 ---
 
 ## 2026-12-03 — a Sacramento city page that can actually rank
