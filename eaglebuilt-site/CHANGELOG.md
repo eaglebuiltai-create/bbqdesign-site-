@@ -21,6 +21,61 @@ change it. Dashboard drag-and-drop of `Downloads\eaglebuilt-site-live` still
 works as a fallback.
 
 
+## 2026-12-03 — session recordings, because the numbers are too small to count
+
+A tech guru's read was that the bottleneck is showing a price before anyone
+talks to John. The evidence says otherwise: the one local job that went through
+the tool closed **at** the tool's price ($9,787 quoted, $10,000 signed), 4 of 5
+opt-ins did start building, and `design_empty_action` is 0. What the site has
+is a traffic problem — 1 real local prospect in 66 days, 90%+ of opt-ins out of
+area — not a pricing problem.
+
+The natural next thought is an A/B test. The arithmetic kills it. At ~5 opt-ins
+a week, detecting even a **doubling** of a conversion rate needs ~400 opt-ins
+— about 18 months. A realistic 20% lift needs ~7,800, which is decades. An A/B
+test here is not slow, it cannot conclude. So the B-variant site at
+`C:Usersjohnseaglebuilt-ab-test` stays unwired on purpose.
+
+Five a week is too few to count and plenty to **watch**. So Microsoft Clarity
+(free, unsampled session recordings and click heatmaps) goes into
+`assets/track.js` — the one file all 842 pages load, designer included.
+
+Two deliberate touches make the recordings usable rather than just available:
+
+- **Sessions carry the service-area bucket.** With 90%+ of visitors nowhere
+  near Sacramento, an unfiltered queue is mostly people who can never buy.
+  Filtering to `area = service` is the difference between a useful hour and a
+  wasted one.
+- **Every `ebTrack` name becomes a tag**, so a session can be found by what
+  happened in it — "show me the ones where `quote_open` fired".
+
+Privacy: email, phone and ZIP fields are stamped `data-clarity-mask` in code,
+on load and again on focus for the fields the gate and chat widget build on
+demand. No field value is ever sent as a tag — the `ebArea` note already treats
+a ZIP beside an email as edging toward identifying someone, and that standard
+is kept here. Belt and braces over the dashboard setting, because a dashboard
+can be changed by accident and this file cannot.
+
+The mechanism is the same inert-until-configured rule the Google IDs above it
+follow: empty means no request and no cookie. It is **configured** — project
+`zdah7jmdr5` (`eaglebuilt.ai` on Clarity) — so every page records from this
+deploy onward. Clarity's own masking default is on top of the code-level
+masking above.
+
+Verified against a stubbed DOM, 15/15, in both states. Configured, the page
+requests exactly two scripts and nothing else:
+
+```
+https://www.clarity.ms/tag/zdah7jmdr5
+https://www.googletagmanager.com/gtag/js?id=G-1P2Q3CD8TZ
+```
+
+First recordings need a little traffic before they appear. The first thing
+worth doing is filtering to `area = service` — otherwise the queue is almost
+all people who can never buy.
+
+---
+
 ## 2026-12-03 — a Sacramento city page that can actually rank
 
 The five city pages from 18 November cover Roseville, Rocklin, Folsom, Granite

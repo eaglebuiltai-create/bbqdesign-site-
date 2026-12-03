@@ -33,6 +33,8 @@
   var CFG = {
     ga4: "G-1P2Q3CD8TZ",     // Google Analytics 4 measurement ID (set 2026-09-15)
     ads: "AW-18410742850", // Google Ads conversion ID - account 467-487-5109 (set 2026-10-06)
+    clarity: "zdah7jmdr5", // Microsoft Clarity project ID - project eaglebuilt.ai (set 2026-12-03).
+                           // clarity.microsoft.com > Settings > Overview. Empty loads nothing.
     labels: {              // Google Ads conversion label per action
       /* All five of these point at the one "Lead" action on purpose - see
          the note in CHANGELOG for 2026-10-06. */
@@ -62,9 +64,95 @@
     return (n >= 900 && n <= 961) ? "california" : "other";
   };
 
-  /* A no-op until there is somewhere to send it, so every call site can fire
-     unconditionally without checking whether tracking is switched on. */
-  window.ebTrack = function () {};
+  /* ==========================================================================
+     MICROSOFT CLARITY - session recordings and click heatmaps
+     --------------------------------------------------------------------------
+     INERT UNTIL CONFIGURED, exactly like the Google IDs above: with
+     CFG.clarity empty this loads nothing and sets no cookie on anyone.
+
+     Why it is here. At roughly five opt-ins a week this site cannot support an
+     A/B test - detecting even a DOUBLING of a conversion rate would need about
+     400 opt-ins, which is eighteen months, and a realistic lift would take
+     decades. Counting is the wrong instrument at this sample size; watching is
+     the right one. Ten recordings of somebody building an island on a phone say
+     more than a year of percentages.
+
+     Two things make the recordings worth opening:
+
+       1. Sessions carry the service-area bucket, so the 90%+ of visitors who
+          are nowhere near Sacramento can be filtered OUT. Without that the
+          queue is mostly people who can never become customers.
+       2. Every ebTrack name is added as a tag, so a session can be found by
+          what happened inside it - "the ones where quote_open fired".
+
+     Nothing identifying is sent. Email, phone and ZIP fields are masked in the
+     recording, and no value from them is ever passed as a tag.
+     ========================================================================== */
+
+  /* Clarity accumulates repeated set() calls under one key, so a session ends
+     up carrying every event it fired. area gets its own key because it is the
+     filter that decides whether the queue is worth looking at. */
+  function ebClarityTag(name, params) {
+    if (!window.clarity) return;
+    try {
+      if (name) window.clarity("set", "event", String(name));
+      if (params && params.area) window.clarity("set", "area", String(params.area));
+      if (params && params.tool) window.clarity("set", "tool", String(params.tool));
+    } catch (e) {}
+  }
+
+  if (CFG.clarity) (function (pid) {
+    /* Masking is belt and braces. The project's own setting in the Clarity
+       dashboard should be Strict, but a dashboard can be changed by accident and
+       this file cannot, so the attribute is stamped on in code too. The note on
+       ebArea above already treats a ZIP beside an email as edging toward
+       identifying a person; the same standard is applied here.
+
+       Deliberately all-lowercase selectors with no case-insensitivity flag:
+       every field on this site is named in lower case, and a selector an older
+       browser rejects would throw and leave NOTHING masked - a silent failure on
+       the one path where silence is unacceptable. */
+    var SENSITIVE = 'input[type="email"],input[type="tel"],input[type="password"],' +
+                    '[name*="email"],[name*="phone"],[name*="tel"],[name*="zip"],' +
+                    '[name*="postal"],[autocomplete*="email"],[autocomplete*="tel"]';
+
+    function mask(root) {
+      try {
+        var all = (root || document).querySelectorAll(SENSITIVE);
+        for (var i = 0; i < all.length; i++)
+          all[i].setAttribute("data-clarity-mask", "true");
+      } catch (e) {}
+    }
+
+    /* Once for the markup the page ships with, and again on focus for anything
+       built later - the designer gate and the chat widget create their fields on
+       demand, and a field cannot be typed into without being focused first, so
+       this catches every one at the only moment that matters. A MutationObserver
+       would also work but would run on every frame the designer renders, which
+       is a real cost for no extra safety. */
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", function () { mask(); });
+    else mask();
+    document.addEventListener("focusin", function (e) {
+      var t = e.target;
+      if (t && t.matches && t.matches(SENSITIVE))
+        t.setAttribute("data-clarity-mask", "true");
+    }, true);
+
+    window.clarity = window.clarity || function () {
+      (window.clarity.q = window.clarity.q || []).push(arguments);
+    };
+    var c = document.createElement("script");
+    c.async = true;
+    c.src = "https://www.clarity.ms/tag/" + encodeURIComponent(pid);
+    document.head.appendChild(c);
+  })(CFG.clarity);
+
+  /* A no-op for Google until there is somewhere to send it, so every call site
+     can fire unconditionally without checking whether tracking is switched on.
+     It still tags the Clarity session, which does not depend on the Google IDs
+     below - pulling the Google config must not blind the recordings too. */
+  window.ebTrack = function (name, params) { ebClarityTag(name, params); };
 
   var tagId = CFG.ga4 || CFG.ads;
   if (!tagId) return;
@@ -83,6 +171,7 @@
 
   window.ebTrack = function (name, params) {
     params = params || {};
+    ebClarityTag(name, params);
     try {
       if (CFG.ga4) gtag("event", name, params);
       var label = CFG.labels[name];
