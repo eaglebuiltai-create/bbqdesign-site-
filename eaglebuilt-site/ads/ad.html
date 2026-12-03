@@ -68,6 +68,96 @@ body.render .bg img{object-position:center 45%}
 body.square.render .sub{display:none}
 body.square.render h1{font-size:80px}
 
+/* ── poster layout: centred, checklist, pill CTA ───────────────────
+   Matches the social creative John brought on 2026-12-03. Everything is
+   centred and the proof sits in a checklist, so the eye lands on the
+   headline first and the CTA last. Used by the "designer" concepts. */
+body.poster{--gold:#F2C14E;--gold2:#FFE7A8}
+body.poster .ad{justify-content:flex-start}
+body.poster .kick{display:none}
+body.poster .brand{
+  position:static;flex-direction:column;align-items:center;gap:0;
+  width:100%;margin-top:calc(var(--pad) * 1.05);
+}
+body.poster .brand img{height:calc(var(--logo) * 2.5)}
+body.poster .brand b{margin-top:16px;font-size:calc(var(--logo) * .60);letter-spacing:.04em}
+body.poster .copy{
+  margin-top:auto;width:100%;text-align:center;
+  display:flex;flex-direction:column;align-items:center;
+}
+body.poster h1{
+  /* Bahnschrift ships with Windows 10/11 and is the only condensed face we can
+     rely on in headless Chrome; Arial Narrow is the fallback. Both are checked
+     in scratch renders — do not drop to Segoe, it is far too wide for this. */
+  font-family:"Bahnschrift","Arial Narrow","Segoe UI",sans-serif;
+  font-stretch:condensed;
+  text-transform:uppercase;font-weight:700;
+  font-size:calc(var(--h1) * 1.16);
+  letter-spacing:.004em;line-height:.96;margin-bottom:22px;
+  text-shadow:0 6px 34px rgba(0,0,0,.85);
+}
+body.poster h1 em{
+  color:var(--gold);
+  border-bottom:5px solid rgba(242,193,78,.85);padding-bottom:4px;
+}
+body.poster .sub{max-width:none;white-space:nowrap;margin-bottom:26px;color:#EAF2FB}
+/* proof badge — stars on one variant, the licence on the other */
+body.poster .badge{
+  display:inline-flex;align-items:center;gap:12px;
+  font-size:calc(var(--sub) * .88);font-weight:800;color:var(--gold2);
+  background:rgba(7,10,18,.66);border:2px solid rgba(242,193,78,.70);
+  padding:11px 26px;border-radius:100px;margin-bottom:30px;
+  letter-spacing:.02em;white-space:nowrap;
+}
+body.poster .badge i{font-style:normal;color:#fff;font-weight:700;opacity:.82;
+  font-size:calc(var(--sub) * .74)}
+body.poster .copy{padding-left:calc(var(--pad) * .82);padding-right:calc(var(--pad) * .82)}
+body.poster .checks{list-style:none;text-align:left;margin-bottom:38px}
+body.poster .checks li{
+  display:flex;align-items:flex-start;gap:16px;
+  font-size:calc(var(--sub) * .84);line-height:1.3;color:#fff;font-weight:600;
+  margin-bottom:16px;text-shadow:0 2px 16px rgba(0,0,0,.75);
+}
+body.poster .checks li:last-child{margin-bottom:0}
+body.poster .checks li::before{
+  content:"";flex:none;width:calc(var(--sub) * .86);height:calc(var(--sub) * .86);
+  margin-top:2px;border-radius:50%;background:var(--gold);
+  /* a tick, drawn so no icon font is needed */
+  -webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 6.5 9.4 17.1 4 11.7l1.7-1.7 3.7 3.7L18.3 4.8z'/></svg>") center/68% no-repeat,
+          linear-gradient(#000,#000);
+  -webkit-mask-composite:xor;mask-composite:exclude;
+}
+/* stone-wall-kitchen-dusk is a 1.78:1 frame, so a portrait crop only moves
+   horizontally. The grill and the lit counter sit around 75% across — centre
+   there or the ad is a picture of a wall. */
+body.poster .bg img{object-position:74% center}
+body.poster .row{justify-content:center}
+body.poster .tel{display:none}
+body.poster .chip{
+  border-radius:100px;padding:24px 56px;
+  background:linear-gradient(180deg,#F8D575,#E0A92B);
+  color:#1B1304;text-transform:uppercase;letter-spacing:.03em;
+  box-shadow:0 12px 44px rgba(242,193,78,.38);
+}
+body.poster .foot{color:#DCE7F4;font-size:calc(var(--foot) * 1.18);font-weight:700}
+/* Story runs the biggest base type, which wraps the longest check onto a
+   second line and orphans a word. Pull it back a step. */
+body.story.poster .checks li{font-size:calc(var(--sub) * .76)}
+/* A square has no room for the supporting line once the checklist is in. */
+body.square.poster .sub{display:none}
+body.square.poster .brand img{height:calc(var(--logo) * 1.9)}
+body.square.poster .checks li{margin-bottom:12px}
+/* The photo's foreground is where the copy sits, so lift the lower scrim. */
+body.poster .scrim{background:
+  linear-gradient(180deg,
+    rgba(7,10,18,.62) 0%,
+    rgba(7,10,18,.24) 15%,
+    rgba(7,10,18,.34) 34%,
+    rgba(7,10,18,.62) 52%,
+    rgba(7,10,18,.84) 70%,
+    rgba(7,10,18,.95) 86%,
+    rgba(7,10,18,.985) 100%)}
+
 /* ── brand lockup ──────────────────────────────────────────────────── */
 .brand{
   position:absolute;top:var(--pad);left:var(--pad);
@@ -142,6 +232,8 @@ body.warm .scrim{background:
     <span class="kick" id="kick"></span>
     <h1 id="h1"></h1>
     <p class="sub" id="sub"></p>
+    <span class="badge" id="badge"></span>
+    <ul class="checks" id="checks"></ul>
     <div class="row">
       <span class="chip" id="chip"></span>
       <span class="tel" id="tel">(916) 359-9692</span>
@@ -189,6 +281,37 @@ const CONCEPTS = {
     chip: "eaglebuilt.ai",
     foot: "Free fire pit designer · CSLB #992251"
   },
+  // F — the 3D designer as a centred social poster. "designer" keeps the
+  // star badge; "designer-lic" swaps it for the licence, which is the harder
+  // claim and the one competitors in the map pack cannot match.
+  designer: {
+    poster: true,
+    photo: "../site/projects/photos/stone-wall-kitchen-dusk.jpg",
+    h1: 'Design your outdoor kitchen<br><em>in 3D &mdash; free</em>',
+    sub: "Sacramento outdoor kitchens &amp; BBQ islands",
+    badge: '5.0 &#9733;&#9733;&#9733;&#9733;&#9733; <i>5 Google reviews</i>',
+    checks: [
+      "Real equipment and cutouts, with a price that updates as you build",
+      "Drawings good enough to hand a mason",
+      "Works on your phone. No software to install."
+    ],
+    chip: "Start your free design",
+    foot: "eaglebuilt.ai &nbsp;·&nbsp; (916) 359-9692"
+  },
+  "designer-lic": {
+    poster: true,
+    photo: "../site/projects/photos/stone-wall-kitchen-dusk.jpg",
+    h1: 'Design your outdoor kitchen<br><em>in 3D &mdash; free</em>',
+    sub: "Sacramento outdoor kitchens &amp; BBQ islands",
+    badge: 'CSLB #992251 <i>General Contractor &amp; C-29 Masonry</i>',
+    checks: [
+      "Real equipment and cutouts, with a price that updates as you build",
+      "Drawings good enough to hand a mason",
+      "36 years building them here. Not a kit."
+    ],
+    chip: "Start your free design",
+    foot: "eaglebuilt.ai &nbsp;·&nbsp; (916) 359-9692"
+  },
   fireplace: {
     warm: true,
     photo: "../site/projects/photos/masonry-fireplace.jpg",
@@ -203,13 +326,22 @@ const CONCEPTS = {
 const q = new URLSearchParams(location.search);
 const c = CONCEPTS[q.get("c") || "tool"];
 const s = q.get("s") || "square";
-document.body.className = s + (c.render ? " render" : "") + (c.warm ? " warm" : "");
+document.body.className = s + (c.render ? " render" : "") + (c.warm ? " warm" : "") +
+                          (c.poster ? " poster" : "");
 document.getElementById("ph").src = c.photo;
 document.getElementById("kick").innerHTML = c.kick;
 document.getElementById("h1").innerHTML = c.h1;
 document.getElementById("sub").innerHTML = c.sub;
 document.getElementById("chip").textContent = c.chip;
 document.getElementById("foot").innerHTML = c.foot;
+
+const badge = document.getElementById("badge");
+badge.innerHTML = c.badge || "";
+badge.style.display = c.badge ? "" : "none";
+
+const checks = document.getElementById("checks");
+checks.innerHTML = (c.checks || []).map(t => "<li>" + t + "</li>").join("");
+checks.style.display = (c.checks || []).length ? "" : "none";
 </script>
 </body>
 </html>
