@@ -89,6 +89,25 @@ this failure is **silent**: the tag is present in the page, the config is
 right, the deploy succeeds, and nothing records. Only a browser console says
 otherwise, which is why a live check beats a green deploy.
 
+**And the live check found a second, worse one.** With the script finally
+running, the masking was verified on `/consultation/` — and `cZip` was
+**not masked**. The selector matched lower-case `[name*="zip"]`, written on
+the belief that every field here is lower case. The real names are `cZip`,
+`cPhone`, `ebEmail`, `ebZip`, `fName`, `fZip` — camelCase with a prefix — so
+that selector matched nothing. Email and phone were covered only by the
+`type=` selectors, which was luck, not design. The designer gate's ZIP was
+recorded unmasked on the live site for about five minutes.
+
+Masking is now a JavaScript regex rather than a CSS selector: case-insensitive
+without depending on the CSS `i` flag, reading `id` as well as `name`, so a
+field cannot slip through on capitalisation. The test suite was rewritten to
+use the **real** field names grepped out of the HTML — the old one tested
+invented lowercase names and passed while the live site leaked. Design inputs
+(`inDepth`, `inLength`, `coQ`) are asserted to stay *visible*, since masking
+those would blind the recordings this whole exercise exists to produce.
+
+Pixel also moved: Clarity drops it on `c.clarity.ms`, not `c.bing.com`.
+
 ---
 
 ## 2026-12-03 — a Sacramento city page that can actually rank
