@@ -21,6 +21,25 @@ change it. Dashboard drag-and-drop of `Downloads\eaglebuilt-site-live` still
 works as a fallback.
 
 
+## 2026-12-03 — a Sacramento city page that can actually rank
+
+The five city pages from 18 November cover Roseville, Rocklin, Folsom, Granite
+Bay and El Dorado Hills. Sacramento, the biggest city in the service area, had
+nothing indexable: `/outdoor-kitchens-sacramento/` is `noindex` on purpose
+(commit `1a0eb77`) because it is the paid-ads landing page.
+
+So the organic page lives at **`/outdoor-kitchens-sacramento-ca/`**. The ads
+page is untouched and stays noindex.
+
+Measured 3 December, signed out: EagleBuilt is #1 in the map pack for
+"bbq island builder roseville ca" and absent from all 30 results for
+"outdoor kitchen builder sacramento". This page is aimed at the second one.
+
+Wired into the sitemap, both service-area lists on all five sibling pages, the
+homepage card grid and footer, and the projects lede.
+
+---
+
 ## 2026-12-03 · 103 — the quote button takes the loudest spot on a phone
 
 Under the island on a phone the one full-width control was "Finish on your
