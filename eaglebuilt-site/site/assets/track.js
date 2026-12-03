@@ -108,19 +108,35 @@
        ebArea above already treats a ZIP beside an email as edging toward
        identifying a person; the same standard is applied here.
 
-       Deliberately all-lowercase selectors with no case-insensitivity flag:
-       every field on this site is named in lower case, and a selector an older
-       browser rejects would throw and leave NOTHING masked - a silent failure on
-       the one path where silence is unacceptable. */
-    var SENSITIVE = 'input[type="email"],input[type="tel"],input[type="password"],' +
-                    '[name*="email"],[name*="phone"],[name*="tel"],[name*="zip"],' +
-                    '[name*="postal"],[autocomplete*="email"],[autocomplete*="tel"]';
+       This was first written as a CSS attribute selector matching lower-case
+       names, on the belief that every field here is lower case. It is not. The
+       real names are cZip, cPhone, ebEmail, ebZip, fName, fZip - camelCase with
+       a prefix - so [name*="zip"] matched NOTHING and the designer gate's ZIP
+       went unmasked on the live site. Email and phone were covered only by the
+       type= selectors, by luck rather than design.
+
+       So the test is a JavaScript regex, not a selector. It is case-insensitive
+       without depending on the CSS 'i' flag, it reads id as well as name, and a
+       field cannot slip through on capitalisation. Over-matching is harmless -
+       it costs a little visibility. Under-matching records somebody's email. */
+    var SENSITIVE = /(email|phone|tel|zip|postal|addr|city|name)/i;
+
+    function isSensitive(el) {
+      if (!el || !el.tagName) return false;
+      var type = String(el.type || "").toLowerCase();
+      if (type === "email" || type === "tel" || type === "password") return true;
+      var tag = el.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
+      if (type === "checkbox" || type === "radio") return false;
+      return SENSITIVE.test((el.name || "") + " " + (el.id || "") + " " +
+                            (el.getAttribute("autocomplete") || ""));
+    }
 
     function mask(root) {
       try {
-        var all = (root || document).querySelectorAll(SENSITIVE);
+        var all = (root || document).querySelectorAll("input,textarea,select");
         for (var i = 0; i < all.length; i++)
-          all[i].setAttribute("data-clarity-mask", "true");
+          if (isSensitive(all[i])) all[i].setAttribute("data-clarity-mask", "true");
       } catch (e) {}
     }
 
@@ -134,9 +150,8 @@
       document.addEventListener("DOMContentLoaded", function () { mask(); });
     else mask();
     document.addEventListener("focusin", function (e) {
-      var t = e.target;
-      if (t && t.matches && t.matches(SENSITIVE))
-        t.setAttribute("data-clarity-mask", "true");
+      if (isSensitive(e.target))
+        e.target.setAttribute("data-clarity-mask", "true");
     }, true);
 
     window.clarity = window.clarity || function () {
