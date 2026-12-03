@@ -191,6 +191,64 @@ every creative in this kit.
 
 ---
 
+## Concept F — `designer` / `designer-lic` · the centred poster
+
+Added 2026-12-03 from the creative John brought in. Different layout from A–E:
+centred, logo on top, proof as a checklist, pill CTA. **Send it to
+`eaglebuilt.ai/design/`.**
+
+Two variants, identical except the proof badge:
+
+| Concept | Badge | Third check line |
+|---|---|---|
+| `designer` | 5.0 ★★★★★ · 5 Google reviews | Works on your phone. No software to install. |
+| `designer-lic` | CSLB #992251 · GC & C-29 Masonry | 36 years building them here. Not a kit. |
+
+**Prefer `designer-lic`.** The star rating is true but it is 5.0 from *five*
+reviews, and the competitors holding the "outdoor kitchen" map packs sit on 52
+to 186 — anyone who taps through finds that out. The licence is the harder
+claim and most of those competitors cannot match it. Keep `designer` for
+retargeting, where the viewer already knows the brand. If the star variant does
+run, the review count stays on the badge; a bare "5.0 ★★★★★" overstates it.
+
+> **Organic caption**
+>
+> Design your outdoor kitchen in 3D before anyone quotes you. Real grill
+> cutouts, real block-and-concrete construction, and a price that moves as you
+> build. Free, in your browser, about five minutes. 🦅
+>
+> Link in bio — or (916) 359-9692.
+>
+> #outdoorkitchen #bbqisland #sacramento #roseville #folsom #granitebay
+> #eldoradohills #outdoorliving #backyarddesign #concretecountertops
+
+- **Headline (paid):** Design your outdoor kitchen in 3D — free
+- **Description:** Sacramento outdoor kitchens & BBQ islands
+- **Button:** Learn More
+
+**Tag the link or this is unmeasurable.** 90%+ of opt-ins are already out of
+area, so the number that matters is not clicks, it is whether they are local:
+
+    https://eaglebuilt.ai/design/?utm_source=instagram&utm_medium=social&utm_campaign=designer_poster
+
+Untagged, this lands in GA4 as direct and cannot be separated from everything
+else.
+
+**On the photo:** `stone-wall-kitchen-dusk.jpg` is 1151 × 646, so the portrait
+crop upscales about 2.1×. It holds at phone size. The original creative used an
+AI-generated plate labelled "Design concept" — this uses a real EagleBuilt
+build instead, which is stronger for a contractor and drops the disclaimer. **If
+you re-export that plate with no text baked in, swap the `photo:` line in
+`ad.html` and re-render — it is a one-line change.**
+
+**Layout notes for anyone editing it:** the poster styles key off
+`body.poster`, the headline needs **Bahnschrift** (ships with Windows 10/11 —
+Segoe is far too wide here), and the photo's `object-position` is pinned to
+74% because the grill sits right of centre in that frame. Centre it and the ad
+becomes a picture of a wall.
+
+---
+
 ## Reel — `consultation` · the free design consultation
 
 `out/eaglebuilt-consultation-reel.mp4` — 1080 × 1920, 30 fps, 21 s, H.264, **no
