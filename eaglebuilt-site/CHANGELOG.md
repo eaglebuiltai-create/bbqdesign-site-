@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-11-04 · 102 |
-| **Live on eaglebuilt.ai** | 2026-11-04 · 102 ✅ |
+| **Latest built** | 2026-12-03 · 103 |
+| **Live on eaglebuilt.ai** | 2026-12-03 · 103 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -19,6 +19,24 @@ About 8 seconds. `wrangler.toml` pins the Worker name `fragrant-butterfly-5c92`,
 which is what keeps `eaglebuilt.ai` and `www.eaglebuilt.ai` attached — never
 change it. Dashboard drag-and-drop of `Downloads\eaglebuilt-site-live` still
 works as a fallback.
+
+
+## 2026-12-03 · 103 — the quote button takes the loudest spot on a phone
+
+Under the island on a phone the one full-width control was "Finish on your
+computer or iPad". Over Nov 26 - Dec 2, the first week the middle of the funnel
+was measured at all, one person used it and **nobody opened the quote form**
+(`quote_open` 0 users, against 4 who placed a piece by hand and 1 who exported).
+
+The quote now holds that slot - red, 48px, full width, the same red as the
+header chip. The computer hand-off sits under it at 34px: demoted, not removed.
+
+`renderStrip` also used to hide the whole block whenever a piece was selected,
+and placing a piece selects it - so the bar vanished at the moment somebody had
+just built something. The quote now stays for as long as there is an island;
+only the secondary line steps aside for the piece controls.
+
+Desktop is untouched: the slot strip is phone-only.
 
 ---
 
