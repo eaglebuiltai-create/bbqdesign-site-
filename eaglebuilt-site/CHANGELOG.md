@@ -56,10 +56,23 @@ a ZIP beside an email as edging toward identifying someone, and that standard
 is kept here. Belt and braces over the dashboard setting, because a dashboard
 can be changed by accident and this file cannot.
 
-**`CFG.clarity` ships empty, so right now this loads nothing and sets no
-cookie.** It follows the same inert-until-configured rule as the Google IDs
-above it. Paste the project ID from clarity.microsoft.com → Settings →
-Overview, deploy, and every page starts recording at once.
+The mechanism is the same inert-until-configured rule the Google IDs above it
+follow: empty means no request and no cookie. It is **configured** — project
+`zdah7jmdr5` (`eaglebuilt.ai` on Clarity) — so every page records from this
+deploy onward. Clarity's own masking default is on top of the code-level
+masking above.
+
+Verified against a stubbed DOM, 15/15, in both states. Configured, the page
+requests exactly two scripts and nothing else:
+
+```
+https://www.clarity.ms/tag/zdah7jmdr5
+https://www.googletagmanager.com/gtag/js?id=G-1P2Q3CD8TZ
+```
+
+First recordings need a little traffic before they appear. The first thing
+worth doing is filtering to `area = service` — otherwise the queue is almost
+all people who can never buy.
 
 ---
 

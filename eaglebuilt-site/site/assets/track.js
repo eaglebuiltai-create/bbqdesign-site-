@@ -33,8 +33,8 @@
   var CFG = {
     ga4: "G-1P2Q3CD8TZ",     // Google Analytics 4 measurement ID (set 2026-09-15)
     ads: "AW-18410742850", // Google Ads conversion ID - account 467-487-5109 (set 2026-10-06)
-    clarity: "",           // Microsoft Clarity project ID - clarity.microsoft.com,
-                           // Settings > Overview. Empty loads nothing at all.
+    clarity: "zdah7jmdr5", // Microsoft Clarity project ID - project eaglebuilt.ai (set 2026-12-03).
+                           // clarity.microsoft.com > Settings > Overview. Empty loads nothing.
     labels: {              // Google Ads conversion label per action
       /* All five of these point at the one "Lead" action on purpose - see
          the note in CHANGELOG for 2026-10-06. */
