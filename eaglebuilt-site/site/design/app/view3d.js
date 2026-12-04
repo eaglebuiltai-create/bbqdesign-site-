@@ -312,13 +312,13 @@ const PAINTERS = {
   brickw(g, height, n) { brick(g, height, n, (r, c) => ["#f1ede5", "#e9e4db", "#e7e2d8", "#c7c7c0"][(r + c) & 3], "#ddd6cc", 12, 28); },
   brick(g, height, n) { brick(g, height, n, (r, c) => ["#8c4a38", "#7a3e2e", "#a05b44", "#6e3a2c"][(r + c) & 3], "#c4b2a4", 12, 28); },
   tile(g, height, n) { brick(g, height, n, (r, c) => ["#3b4350", "#2a2f38", "#6b7480"][(r + c) & 2], "#1c2128", 32, 56); },
-  concrete(g, height, n) { speckle(g, height, n, "#6a7078", (i) => (i % 4 ? "#8b929a" : "#4e545c"), 900); },
+  concrete(g, height, n) { speckle(g, height, n, "#8a8884", (i) => (i % 4 ? "#a09e99" : "#65635f"), 900); },
   concretew(g, height, n) { speckle(g, height, n, "#c9c4ba", (i) => (i % 3 ? "#ddd8ce" : "#9e978c"), 800); },
   /* Light and dark grey, either side of the standard mid grey, so the three
      read as one concrete family rather than three unrelated colours. */
-  concretelg(g, height, n) { speckle(g, height, n, "#b4b9bf", (i) => (i % 4 ? "#c9ced3" : "#949aa1"), 850); },
-  concretedg(g, height, n) { speckle(g, height, n, "#4a5058", (i) => (i % 4 ? "#5e656d" : "#363b42"), 850); },
-  concrete2(g, height, n) { speckle(g, height, n, "#6a7078", (i) => (i % 4 ? "#90979f" : "#525860"), 700); },
+  concretelg(g, height, n) { speckle(g, height, n, "#bab8b3", (i) => (i % 4 ? "#cfcdc8" : "#9a9893"), 850); },
+  concretedg(g, height, n) { speckle(g, height, n, "#52504d", (i) => (i % 4 ? "#666460" : "#3d3b39"), 850); },
+  concrete2(g, height, n) { speckle(g, height, n, "#8a8884", (i) => (i % 4 ? "#a4a29d" : "#6a6864"), 700); },
   granite(g, height, n) { speckle(g, height, n, "#5a5f66", (i) => ["#3e434a", "#8b919a", "#2c3036", "#6a7078"][i & 3], 2400); },
   quartz(g, height, n) { speckle(g, height, n, "#e4e1d8", (i) => (i % 5 ? "#f4f2ec" : "#b9b4aa"), 1800); },
   quartzite(g, height, n) { speckle(g, height, n, "#c5cad0", (i) => ["#9aa3ac", "#eef1f4", "#7e8790"][i % 3], 2000); },
@@ -352,6 +352,7 @@ function withPhoto(THREE, base, spec) {
 
   const img = new Image();
   img.onload = () => {
+    color.dispose();
     color.image = img;
     color.colorSpace = THREE.SRGBColorSpace;
     color.needsUpdate = true;
@@ -389,8 +390,8 @@ function withPhoto(THREE, base, spec) {
     }
     ng.putImageData(nimg, 0, 0);
     rg.putImageData(rimg, 0, 0);
-    normal.image = nc; normal.needsUpdate = true;
-    roughness.image = rc; roughness.needsUpdate = true;
+    normal.dispose(); normal.image = nc; normal.needsUpdate = true;
+    roughness.dispose(); roughness.image = rc; roughness.needsUpdate = true;
   };
   img.onerror = () => {
     /* keep the procedural maps already in place */
@@ -482,17 +483,46 @@ function patioMesh(THREE) {
   return mesh;
 }
 
+function paverMesh(THREE) {
+  const N = 512, cells = 2, size = N / cells;
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d");
+  g.fillStyle = "#6f6a61";
+  g.fillRect(0, 0, N, N);
+  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
+    const v = Math.floor(noise(x + 3, y + 9) * 10);
+    g.fillStyle = "rgb(" + (148 + v) + "," + (141 + v) + "," + (130 + v) + ")";
+    g.fillRect(x * size + 3, y * size + 3, size - 6, size - 6);
+  }
+  for (let i = 0; i < 9000; i++) {
+    g.fillStyle = noise(i, 5) > 0.5 ? "rgba(255,255,255,0.12)" : "rgba(60,50,40,0.12)";
+    g.fillRect(noise(i, 1) * N, noise(2, i) * N, 2, 2);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  const side = 6000;
+  map.repeat.set(side / 48, side / 48);   // two 24in pavers per tile
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(side, side),
+    new THREE.MeshStandardMaterial({ map, roughness: 0.93, metalness: 0 }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -0.08;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function brushMap(THREE) {
   const c = document.createElement("canvas");
   c.width = 32;
   c.height = 128;
   const g = c.getContext("2d");
-  g.fillStyle = "#d8e0ea";
+  g.fillStyle = "#dedcd8";
   g.fillRect(0, 0, 32, 128);
   for (let x = 0; x < 32; x++) {
     const n = noise(x, 6);
     const shade = Math.floor(198 + n * 42);
-    g.fillStyle = "rgb(" + shade + "," + (shade + 3) + "," + (shade + 8) + ")";
+    g.fillStyle = "rgb(" + shade + "," + shade + "," + (shade - 2) + ")";
     g.fillRect(x, 0, 1, 128);
   }
   const map = new THREE.CanvasTexture(c);
@@ -504,7 +534,7 @@ function brushMap(THREE) {
 
 function solid(THREE, color, metal, rough, extra) {
   return new THREE.MeshStandardMaterial(Object.assign({
-    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.55 : 0.5
+    color, metalness: metal, roughness: rough, envMapIntensity: metal > 0.5 ? 1.2 : 0.5
   }, extra || {}));
 }
 
@@ -574,12 +604,13 @@ function barrelMesh(THREE, part, mat) {
 export async function createView(canvas, opts) {
   const THREE = await import("three");
   const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+  const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
   const phone = !!(opts && opts.phone);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 0.88;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   /* Shadow-freeze: the sun and island are static during camera orbit, so the
@@ -592,28 +623,23 @@ export async function createView(canvas, opts) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9fb8d6);
   const sky = makeSky(THREE);
+  /* The painted sky is only the backdrop. Lighting and reflections come from a
+     neutral room, so stainless reads as steel and tops keep their own colour
+     instead of turning blue. */
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const skyScene = new THREE.Scene();
-  skyScene.add(sky);
-  /* Capture out to a far plane past the dome (radius 3200); fromScene defaults
-     to far=100, which clips the whole sky out and yields a near-black env, so
-     the stainless reflects nothing and crushes to black. */
-  const skyEnv = pmrem.fromScene(skyScene, 0.04, 1, 10000);
-  scene.environment = skyEnv.texture;
-  /* Scale the sky IBL up so the whole scene reads as open midday daylight and
-     the stainless (which gets nearly all its look from reflected environment)
-     catches bright sky instead of crushing to black. */
-  scene.environmentIntensity = 1.1;
-  skyScene.remove(sky);
-  scene.add(sky);
+  const room = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(room, 0.03).texture;
+  scene.environmentIntensity = 0.65;
   pmrem.dispose();
+  scene.add(sky);
+  scene.fog = new THREE.Fog(0xdceaf7, 600, 2400);
   const camera = new THREE.PerspectiveCamera(48, 1, 1, 4000);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.minDistance = 45;
   controls.maxDistance = 1800;
-  const sun = new THREE.DirectionalLight(0xfff6ee, 1.25);
+  const sun = new THREE.DirectionalLight(0xffecd2, 2.2);
   sun.position.set(-80, 160, 90);
   sun.castShadow = true;
   const shadow = phone ? 1024 : 2048;
@@ -625,7 +651,10 @@ export async function createView(canvas, opts) {
   scene.add(sun);
   /* Outdoor fill: cool sky from above, warm bounce from the patio below, so
      shadowed faces keep detail and nothing is crushed to black. */
-  scene.add(new THREE.HemisphereLight(0xdcebfb, 0x9a8f7e, 1.05));
+  scene.add(new THREE.HemisphereLight(0xeef2f8, 0x8f8272, 0.55));
+  const pavers = paverMesh(THREE);
+  pavers.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  scene.add(pavers);
   const patio = patioMesh(THREE);
   patio.receiveShadow = true;
   scene.add(patio);
@@ -634,7 +663,7 @@ export async function createView(canvas, opts) {
      keeps the patio decal and grid visible through it. */
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
-    new THREE.ShadowMaterial({ opacity: 0.26 })
+    new THREE.ShadowMaterial({ opacity: 0.2 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = 0;
@@ -659,29 +688,29 @@ export async function createView(canvas, opts) {
   function material(mat) {
     if (library[mat]) return library[mat];
     const metal = {
-      steel: ["#d8e0ea", 0.92, 0.28],
-      steelDark: ["#9aa6b3", 0.84, 0.36],
-      standoff: ["#8d98a3", 0.75, 0.4],
-      door: ["#c2ccd8", 0.78, 0.4],
-      handle: ["#d5dde6", 0.9, 0.32],
-      grate: ["#59626d", 0.7, 0.42],
-      hood: ["#2a3036", 0.62, 0.4],
+      steel: ["#dcdbd7", 0.95, 0.3],
+      steelDark: ["#a3a29e", 0.9, 0.36],
+      standoff: ["#97958f", 0.8, 0.4],
+      door: ["#cccbc7", 0.9, 0.38],
+      handle: ["#e4e3df", 0.95, 0.22],
+      grate: ["#45454a", 0.65, 0.5],
+      hood: ["#2e2e30", 0.6, 0.4],
       cavity: ["#0e1116", 0.15, 0.72],
       dark: ["#232a33", 0.35, 0.55],
       flue: ["#3a4048", 0.6, 0.4],
-      basin: ["#b7c1cb", 0.72, 0.32],
+      basin: ["#c4c3bf", 0.85, 0.32],
       knobRed: ["#c34a3e", 0.35, 0.42],
-      glass: ["#40586e", 0.2, 0.08]
+      glass: ["#26292d", 0.4, 0.06]
     };
     if (mat === "brushed") {
       return library.brushed = new THREE.MeshPhysicalMaterial({
-        color: "#d8e0ea",
+        color: "#dcdbd7",
         map: brushMap(THREE),
         metalness: 0.9,
         roughness: 0.32,
         anisotropy: 0.35,
         anisotropyRotation: Math.PI / 2,
-        envMapIntensity: 1.5
+        envMapIntensity: 1.2
       });
     }
     if (metal[mat]) {
@@ -694,15 +723,15 @@ export async function createView(canvas, opts) {
     const maps = mapsFor(THREE, finish);
     const polished = finish === "granite" || finish === "quartz" || finish === "quartzite";
     const Mat = polished ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+    for (const t of [maps.map, maps.normalMap, maps.roughnessMap]) t.anisotropy = renderer.capabilities.getMaxAnisotropy();
     return library[mat] = new Mat({
       map: maps.map,
       normalMap: maps.normalMap,
       roughnessMap: maps.roughnessMap,
-      color: mat.endsWith("Edge") ? "#c5ccd4" : "#f2f2f2",
+      color: mat.endsWith("Edge") ? "#d4d2ce" : "#f2f2f2",
       metalness: polished ? 0.04 : 0.02,
-      roughness: mat.endsWith("Edge") ? 0.2 : (polished ? 0.22 : 0.84),
-      clearcoat: polished ? 0.4 : 0,
-      clearcoatRoughness: 0.3,
+      roughness: mat.endsWith("Edge") ? 0.45 : (polished ? 0.22 : 0.84),
+      ...(polished ? { clearcoat: 0.4, clearcoatRoughness: 0.3 } : {}),
       /* A photograph already carries its own light and colour. Letting the
          blue sky dome light it as hard as a flat procedural surface washed
          the warmth straight out: the limestone tile averages R-B +25, but
@@ -802,6 +831,9 @@ export async function createView(canvas, opts) {
     ground.scale.set(span * 5, span * 5, 1);
     ground.position.set(cx, 0, cz);
     sky.position.set(cx, 0, cz);
+    pavers.position.set(cx, -0.08, cz);
+    scene.fog.near = dist * 1.6;
+    scene.fog.far = dist * 6;
     showGrid(cx, cz, span);
     controls.update();
     // Sun position and shadow camera just moved - re-render the frozen shadow
@@ -824,8 +856,8 @@ export async function createView(canvas, opts) {
     sync(sceneData) {
       resize();
       while (root.children.length) {
-        const child = root.children.pop();
-        if (child.geometry) child.geometry.dispose();
+        const child = root.children[root.children.length - 1];
+        child.traverse(o => { if (o.geometry) o.geometry.dispose(); });
         root.remove(child);
       }
       const parts = islandBoxes(sceneData);
@@ -843,6 +875,10 @@ export async function createView(canvas, opts) {
           if (part.mat && FINISH_OR_COUNTER(part.mat)) tileUVs(geo, Math.max(bw, bd), bh);
           mesh = new THREE.Mesh(geo, material(part.mat));
           mesh.position.set(part.x, (part.y0 + part.y1) / 2, part.z);
+        }
+        if (/^(door|steel|steelDark|brushed|basin)$/.test(part.mat) && mesh.geometry.type === "BoxGeometry") {
+          mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),
+            new THREE.LineBasicMaterial({ color: 0x2a2a2c, transparent: true, opacity: 0.45 })));
         }
         mesh.castShadow = part.mat !== "glass";
         mesh.receiveShadow = true;
