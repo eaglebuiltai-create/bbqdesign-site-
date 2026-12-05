@@ -834,16 +834,19 @@ function readGap(t) {
   if (!m) return null;
   return { gapIn: Number(m[1]), clear: false };
 }
+/* Six inches is the least between any two pieces, however it is asked for. */
+function allowedGap(want) {
+  return Math.max(END_CAP_IN, nearestFiller(want));
+}
 function gapNote(spec, gap) {
-  if (gap.clear || gap.gapIn === 0) {
-    const keep = pairsNeedGrillGap(spec) ? " I kept 12 inches beside the grill. A side burner, griddle, or sink needs that much." : "";
-    return "Removed the filler panels between appliances." + keep;
+  const keep = pairsNeedGrillGap(spec) && gap.gapIn < 12 ? " I kept 12 inches beside the grill. A side burner, griddle, or sink needs that much." : "";
+  if (gap.clear || gap.gapIn < END_CAP_IN) {
+    return "Kept the 6 inch filler panels between pieces. That is the least we build." + keep;
   }
-  const best = nearestFiller(gap.gapIn);
+  const best = allowedGap(gap.gapIn);
   let note = "Set the filler panels between appliances to " + best + " inches.";
   if (best !== gap.gapIn) note += " " + gap.gapIn + " inches isn't a panel we build, so " + best + " is the closest.";
-  if (pairsNeedGrillGap(spec) && gap.gapIn < 12) note += " I kept 12 inches beside the grill. A side burner, griddle, or sink needs that much.";
-  return note;
+  return note + keep;
 }
 
 function sentenceLeg(t) {
@@ -1549,7 +1552,7 @@ function refine(t, current) {
   if (slid) return slid;
   const gap = readGap(t);
   if (gap) {
-    spec.gapIn = gap.gapIn === 0 ? 0 : nearestFiller(gap.gapIn);
+    spec.gapIn = allowedGap(gap.gapIn);
     return { spec, brief: true, notes: [gapNote(spec, gap)] };
   }
   if (/\b(stone veneer|ledgestone|stacked stone)\b/.test(t) || /\bswap to stone\b|\bswitch to stone\b/.test(t)) {
@@ -2696,7 +2699,7 @@ export function validateSpec(input) {
       frame,
       depth: DEPTH,
       barOn: !!src.barOn || legs.some(l => l.stools > 0),
-      gapIn: src.gapIn == null ? 6 : Math.max(0, Number(src.gapIn) || 0),
+      gapIn: src.gapIn == null ? 6 : Math.max(END_CAP_IN, Number(src.gapIn) || 0),
       grillGap: src.grillGap ? 24 : 0,
       lastAdded: Array.isArray(src.lastAdded) ? src.lastAdded.filter(id => CATALOG[id]).slice(0, 12) : [],
       lastMentioned: CATALOG[src.lastMentioned] ? src.lastMentioned : "",
@@ -2794,7 +2797,7 @@ function changeReply(spec, notes) {
      handler whose note starts any other way is silently swallowed and the
      reply falls back to a bare "Done." - which is how centring looked like
      it was ignoring the instruction. */
-  const changes = (notes || []).filter(n => /^(Made |Added |Removed |Moved |Swapped |Switched |Finish |That's |That piece|Cleared |Turned |Set |Centered )/ .test(n));
+  const changes = (notes || []).filter(n => /^(Made |Added |Removed |Moved |Swapped |Switched |Finish |That's |That piece|Cleared |Turned |Set |Centered |Kept the 6 inch )/ .test(n));
   const bar = spec.legs.find(l => l.role === "bar");
   const grill = spec.legs.find(l => l.role === "grill" || l.role === "main");
   const first = changes[0] || "";
