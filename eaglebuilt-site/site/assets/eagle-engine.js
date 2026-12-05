@@ -3105,7 +3105,12 @@ function applyBrand(spec, brand, grillIn, fresh) {
 
 export function interpret(text, current, opts) {
   const heard = hearBrand(normalize(text));
-  const t = speechClean(heard.text).replace(/^(?:or|and|so)\b/, "").replace(/\s+/g, " ").trim();
+  /* Every other way of saying "remove" becomes "remove", the word the rules
+     below are written for. */
+  const t = speechClean(heard.text).replace(/^(?:or|and|so)\b/, "")
+    .replace(/\b(?:eliminate|erase|get rid of|take out|take away)\b/gi, "remove")
+    .replace(/\btake (the .+?|a .+?|one .+?) (?:out|off|away)\b/i, "remove $1")
+    .replace(/\s+/g, " ").trim();
   const explicit = !!(opts && opts.brandExplicit);
   const sidebar = explicit && opts.brand && opts.brand !== "structure" ? opts.brand : "";
   const fresh = isFreshBuild(t);
