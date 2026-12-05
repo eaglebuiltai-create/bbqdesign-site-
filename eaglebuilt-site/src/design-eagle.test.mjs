@@ -1200,27 +1200,26 @@ describe("filler panels", () => {
     assert.match(result.reply, /fit them/);
   });
 
-  test("3 inch fillers snap to 4, and never close the grill gap below 12", () => {
+  test("a gap under 6 inches stays at 6, and the grill gap stays at 12", () => {
     const fridge = drawn("straight 10 ft island with a grill and a fridge");
-    const narrowed = drawn("3 inch fillers", fridge.spec);
-    assert.deepEqual(gapsBetweenGear(narrowed.code).map(gap => gap.fills), [["fill4"]]);
-    assert.match(narrowed.reply, /4 inch/);
-    assert.match(narrowed.reply, /isn't a panel we build/);
+    for (const said of ["3 inch fillers", "4 inch fillers"]) {
+      const narrowed = drawn(said, fridge.spec);
+      assert.deepEqual(gapsBetweenGear(narrowed.code).map(gap => gap.fills), [["fill6"]], said);
+      assert.match(narrowed.reply, /least we build/);
+    }
     const burner = drawn("straight 10 ft island with a grill and a side burner");
     const kept = drawn("3 inch fillers", burner.spec);
     assert.ok(gapsBetweenGear(kept.code).some(gap => gap.fills.includes("fill12")), kept.reply);
     assert.match(kept.reply, /12 inches beside the grill/);
   });
 
-  test("no fillers and remove filler panels clear the 6 inch gaps", () => {
+  test("asking for no fillers keeps the 6 inch panels", () => {
     const fridge = drawn("straight 10 ft island with a grill and a fridge");
-    const gone = drawn("no fillers", fridge.spec);
-    assert.ok(gapsBetweenGear(gone.code).every(gap => gap.fills.length === 0));
-    assert.match(gone.reply, /Removed the filler panels/);
-    const back = drawn("6 inch filler between grill and fridge", gone.spec);
-    assert.deepEqual(gapsBetweenGear(back.code).map(gap => gap.fills), [["fill6"]]);
-    const removed = drawn("remove filler panels", back.spec);
-    assert.ok(gapsBetweenGear(removed.code).every(gap => gap.fills.length === 0));
+    for (const said of ["no fillers", "remove the fillers", "remove filler panels"]) {
+      const kept = drawn(said, fridge.spec);
+      assert.deepEqual(gapsBetweenGear(kept.code).map(gap => gap.fills), [["fill6"]], said);
+      assert.match(kept.reply, /least we build/);
+    }
   });
 
   test("removing fillers still leaves 12 inches beside a side burner", () => {
