@@ -494,3 +494,12 @@ describe("customer phrase suite", () => {
     });
   }
 });
+
+test("other words for remove take a piece out", () => {
+  const start = interpret("straight 10 foot island with a grill, a sink and a fridge", null, {}).spec;
+  for (const said of ["eliminate one refrigerator", "eliminate the fridge", "take out the fridge",
+                      "take the fridge out", "get rid of the fridge"]) {
+    const out = interpret(said, structuredClone(start), {});
+    assert.ok(!out.spec.legs.some(l => l.items.includes("fridge")), said);
+  }
+});
