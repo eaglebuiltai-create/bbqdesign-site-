@@ -249,12 +249,27 @@
 <section>
   <div class="wrap">
     <div class="kicker">A worked example</div>
-    <h2>A 10-foot island, value-tier equipment</h2>
+    <h2>A 10-foot island, start to finish</h2>
     <p class="lede">
       Four bays — grill, storage combo, refrigerator and a trash pullout — totalling about 105 inches
       of equipment plus framing between the cutouts, built 32 inches deep with a raised bar behind it.
       Every figure below comes from the same catalog and rates the designer uses.
     </p>
+
+    <div class="wxOpts" id="wxOpts" hidden>
+      <fieldset class="wxGroup">
+        <legend>Swap the grill</legend>
+        <button type="button" class="wxBtn is-on" aria-pressed="true" data-grill="1949" data-label="Blaze BCM 32&quot; 4-burner grill">As quoted</button>
+        <button type="button" class="wxBtn" aria-pressed="false" data-grill="2893" data-label="Value tier, average of 22 models">Value avg</button>
+        <button type="button" class="wxBtn" aria-pressed="false" data-grill="8010" data-label="Premium tier, average of 11 models">Premium avg</button>
+        <button type="button" class="wxBtn" aria-pressed="false" data-grill="8707" data-label="Luxury tier, average of 11 models">Luxury avg</button>
+      </fieldset>
+      <fieldset class="wxGroup">
+        <legend>Finish</legend>
+        <button type="button" class="wxBtn is-on" aria-pressed="true" data-veneer="0">Stucco</button>
+        <button type="button" class="wxBtn" aria-pressed="false" data-veneer="2600">Stone veneer</button>
+      </fieldset>
+    </div>
 
     <div class="grid2" style="margin-top:26px">
       <div class="card">
@@ -265,28 +280,116 @@
         <div class="priceRow"><span class="l">Electrical outlets ×2 @ $135</span><span class="v">$270</span></div>
         <div class="priceRow"><span class="l">Debris haul-off</span><span class="v">$200</span></div>
         <div class="priceRow"><span class="l">Gas flex line, one grill</span><span class="v">$40</span></div>
+        <div class="priceRow" id="wxVeneerRow" hidden><span class="l">Stone veneer — 10-foot island @ $35 / sq ft</span><span class="v">$2,600</span></div>
         <div class="priceRow" style="border-top:2px solid var(--line2);margin-top:6px">
-          <span class="l"><b>Construction total</b>Labor included</span><span class="v">$8,460</span></div>
+          <span class="l"><b>Construction total</b>Labor included</span><span class="v" id="wxConTotal">$8,460</span></div>
       </div>
       <div class="card">
         <h3 style="margin-bottom:14px">Equipment</h3>
-        <div class="priceRow"><span class="l">Blaze BCM 32&quot; 4-burner grill</span><span class="v">$1,949</span></div>
+        <div class="priceRow"><span class="l" id="wxGrillLabel">Blaze BCM 32&quot; 4-burner grill</span><span class="v" id="wxGrill">$1,949</span></div>
         <div class="priceRow"><span class="l">Blaze 32&quot; door + double drawer combo</span><span class="v">$986</span></div>
         <div class="priceRow"><span class="l">Blaze 24&quot; refrigerator, 5.5 cu ft</span><span class="v">$2,199</span></div>
         <div class="priceRow"><span class="l">Blaze 18&quot; trash / propane pullout</span><span class="v">$695</span></div>
-        <div class="priceRow"><span class="l">Freight &amp; set, 6%</span><span class="v">$350</span></div>
+        <div class="priceRow"><span class="l">Freight &amp; set, 6%</span><span class="v" id="wxFreight">$350</span></div>
         <div class="priceRow" style="border-top:2px solid var(--line2);margin-top:6px">
-          <span class="l"><b>Equipment total</b></span><span class="v">$6,179</span></div>
+          <span class="l"><b>Equipment total</b></span><span class="v" id="wxEqTotal">$6,179</span></div>
       </div>
     </div>
 
     <div class="band" style="margin-top:26px">
       <div class="kicker" style="margin-bottom:6px">Project total</div>
-      <h2 style="font-size:clamp(30px,4.5vw,44px);margin-bottom:6px">$14,639</h2>
-      <p>Swap that grill for a premium-tier model and the same island lands nearer $21,000. Nothing
-        about the block changes — which is exactly why we quote the two separately.</p>
+      <h2 style="font-size:clamp(30px,4.5vw,44px);margin-bottom:6px" id="wxProject">$14,639</h2>
+      <p>Nothing about the block changes when the grill does — which is exactly why we quote
+        the two separately. Change the grill above and watch which number moves.</p>
       <a href="/design/" class="btn">Price your own build</a>
     </div>
+    <style>
+      /* Worked-example controls. Site tokens only; --blue is the site accent. */
+      .wxOpts{display:flex;flex-wrap:wrap;gap:20px 34px;margin:24px 0 2px}
+      /* Both of these set display, which beats the UA [hidden] rule, so the
+         hidden state has to be restated or the toggles and the veneer line
+         show regardless of what the script says. */
+      .wxOpts[hidden],.priceRow[hidden]{display:none}
+      .wxGroup{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+      .wxGroup legend{float:left;width:100%;padding:0;margin-bottom:9px;font-size:11px;
+        letter-spacing:.09em;text-transform:uppercase;font-weight:800;color:var(--dim)}
+      .wxBtn{font:inherit;font-size:14px;font-weight:700;line-height:1;cursor:pointer;
+        padding:9px 17px;border-radius:100px;color:var(--muted);background:transparent;
+        border:1px solid var(--line2);transition:.15s}
+      .wxBtn:hover{color:var(--txt);background:#16233A}
+      .wxBtn.is-on{color:var(--txt);background:#16233A;border-color:var(--blue)}
+      .wxBtn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+      @media (prefers-reduced-motion:reduce){.wxBtn{transition:none}}
+    </style>
+
+    <script>
+    (function () {
+      var opts = document.getElementById("wxOpts");
+      if (!opts) return;
+
+      /* Every figure below is already published on this page: the construction
+         lines sum to $8,460, the three non-grill equipment items to $3,880,
+         freight is 6% of the equipment subtotal, and stone veneer on a 10-foot
+         island is the ~$2,600 quoted in the FAQ further down. Leave the defaults
+         alone and these totals equal the static HTML exactly, which is why the
+         page still reads correctly with JavaScript off. */
+      var CONSTRUCTION = 8460, OTHER_EQUIP = 3880;
+      var grill = 1949, grillLabel = "Blaze BCM 32\" 4-burner grill", veneer = 0;
+
+      var el = {
+        grill:   document.getElementById("wxGrill"),
+        label:   document.getElementById("wxGrillLabel"),
+        freight: document.getElementById("wxFreight"),
+        eq:      document.getElementById("wxEqTotal"),
+        con:     document.getElementById("wxConTotal"),
+        vRow:    document.getElementById("wxVeneerRow"),
+        project: document.getElementById("wxProject")
+      };
+      for (var k in el) { if (!el[k]) return; }  /* markup moved: keep static numbers */
+
+      function usd(v) { return "$" + v.toLocaleString("en-US"); }
+
+      function render() {
+        var freight = Math.round((grill + OTHER_EQUIP) * 0.06);
+        var equip   = grill + OTHER_EQUIP + freight;
+        var con     = CONSTRUCTION + veneer;
+        el.label.textContent   = grillLabel;
+        el.grill.textContent   = usd(grill);
+        el.freight.textContent = usd(freight);
+        el.eq.textContent      = usd(equip);
+        el.con.textContent     = usd(con);
+        el.project.textContent = usd(con + equip);
+        el.vRow.hidden         = (veneer === 0);
+      }
+
+      var fired = false;
+      opts.addEventListener("click", function (e) {
+        var b = e.target.closest(".wxBtn");
+        if (!b) { return; }
+        var siblings = b.parentNode.querySelectorAll(".wxBtn");
+        for (var i = 0; i < siblings.length; i++) {
+          siblings[i].classList.toggle("is-on", siblings[i] === b);
+          siblings[i].setAttribute("aria-pressed", siblings[i] === b ? "true" : "false");
+        }
+        if (b.hasAttribute("data-grill")) {
+          grill = +b.getAttribute("data-grill");
+          grillLabel = b.getAttribute("data-label");
+        } else {
+          veneer = +b.getAttribute("data-veneer");
+        }
+        render();
+        /* Once per page view: the question is "did they price a second island
+           here", not "how many times did they tap". */
+        if (!fired) {
+          fired = true;
+          window.ebTrack && window.ebTrack("cost_example_change", { page: location.pathname });
+        }
+      });
+
+      opts.hidden = false;
+      render();
+    })();
+    </script>
   </div>
 </section>
 
