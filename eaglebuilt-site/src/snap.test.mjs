@@ -1,0 +1,324 @@
+/* Snap Your Backyard.
+
+   Two things here are worth a test and the rest is Cloudflare's job.
+
+   The first is the prompt. It is the whole product: if the constraint lines
+   drift, the model starts re-staging the house and the feature quietly stops
+   being "your yard" and becomes a stock gallery with extra steps. Nobody
+   would notice from the outside until a customer said "that's not my fence".
+
+   The second is the photo signing. Those links are the only thing between one
+   visitor's backyard and another's, so the shape of the key, the expiry and
+   the signature all get asserted rather than assumed. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildPrompt, STYLES, STYLE_KEYS, VARIATIONS, FREE_RENDERS_PER_DAY,
+  MAX_UPLOAD_EDGE, UNCLAIMED_PREFIX, CLAIMED_PREFIX, DEFAULT_BRAND,
+  bytesToBase64, base64ToBytes, newId, dayKey, quotaKey, renderCost,
+  signPhoto, photoUrl, snapPhoto, snapCompose, snapConfig, snapClaim, remaining
+} from "./snap.js";
+
+/* ── the prompt ───────────────────────────────────────────────────── */
+
+test("the prompt tells the model to leave the photo alone", () => {
+  const p = buildPrompt("modern", "", 1).toLowerCase();
+  for (const must of ["house", "fence", "patio", "trees", "camera position", "unchanged"]) {
+    assert.ok(p.includes(must), "prompt must pin " + must);
+  }
+});
+
+test("the prompt only ever asks for the four things we add", () => {
+  const p = buildPrompt("tuscan", "", 1).toLowerCase();
+  for (const must of ["outdoor kitchen", "hardscape", "lighting", "planting"]) {
+    assert.ok(p.includes(must), "prompt must add " + must);
+  }
+});
+
+test("the prompt forbids anything that could read as a drawing", () => {
+  const p = buildPrompt("rustic", "", 2).toLowerCase();
+  for (const must of ["do not add dimensions", "brand names", "do not add people"]) {
+    assert.ok(p.includes(must), "prompt must forbid " + must);
+  }
+});
+
+test("every style is reachable and contributes its own words", () => {
+  assert.equal(STYLE_KEYS.length, 6);
+  const seen = new Set();
+  for (const k of STYLE_KEYS) {
+    const p = buildPrompt(k, "", 1);
+    assert.ok(p.includes(STYLES[k].label), k + " label must appear");
+    assert.ok(STYLES[k].prompt.length > 40, k + " needs a real style fragment");
+    assert.ok(!seen.has(STYLES[k].prompt), k + " duplicates another style");
+    seen.add(STYLES[k].prompt);
+  }
+});
+
+test("an unknown style falls back rather than rendering a styleless prompt", () => {
+  assert.ok(buildPrompt("not-a-style", "", 1).includes("Modern"));
+  assert.ok(buildPrompt(undefined, "", 1).includes("Modern"));
+});
+
+test("the three variations differ, or we would bill for one image three times", () => {
+  const made = new Set();
+  for (let i = 1; i <= VARIATIONS; i++) made.add(buildPrompt("coastal", "", i));
+  assert.equal(made.size, VARIATIONS);
+});
+
+test("what the homeowner asked for reaches the prompt, capped", () => {
+  assert.ok(buildPrompt("desert", "a pizza oven on the end", 1)
+    .includes("a pizza oven on the end"));
+  const long = "x".repeat(5000);
+  const p = buildPrompt("desert", long, 1);
+  assert.ok(p.includes("x".repeat(600)));
+  assert.ok(!p.includes("x".repeat(601)));
+});
+
+test("a blank description leaves no dangling label", () => {
+  assert.ok(!buildPrompt("modern", "   ", 1).includes("The homeowner asked for:"));
+});
+
+/* ── base64, which the photos ride on ─────────────────────────────── */
+
+test("base64 round-trips, including sizes that break the naive encoder", () => {
+  for (const n of [0, 1, 1000, 0x8000, 0x8000 + 7, 300000]) {
+    const bytes = new Uint8Array(n);
+    for (let i = 0; i < n; i++) bytes[i] = (i * 31 + 7) & 0xff;
+    const back = base64ToBytes(bytesToBase64(bytes));
+    assert.equal(back.length, n, n + " bytes changed length");
+    assert.deepEqual(Array.from(back), Array.from(bytes), n + " bytes changed value");
+  }
+});
+
+/* ── ids and the quota ledger ─────────────────────────────────────── */
+
+test("session ids are 32 hex characters and do not repeat", () => {
+  const ids = new Set();
+  for (let i = 0; i < 500; i++) {
+    const id = newId();
+    assert.match(id, /^[a-f0-9]{32}$/);
+    ids.add(id);
+  }
+  assert.equal(ids.size, 500);
+});
+
+test("the quota day is UTC, so both ends agree which day it is", () => {
+  assert.equal(dayKey(Date.UTC(2026, 11, 13, 23, 59, 59)), "2026-12-13");
+  assert.equal(dayKey(Date.UTC(2026, 11, 14, 0, 0, 1)), "2026-12-14");
+});
+
+test("quota keys are namespaced by day and kind", () => {
+  assert.equal(quotaKey("2026-12-13", "dev", "abc"), "quota:2026-12-13:dev:abc");
+  assert.notEqual(quotaKey("2026-12-13", "dev", "a"), quotaKey("2026-12-13", "email", "a"));
+});
+
+test("remaining counts the heaviest of the two counters, not their sum", async () => {
+  const store = new Map([
+    [quotaKey(dayKey(0), "dev", "dev1"), "2"]
+  ]);
+  const env = { SNAP: { get: async k => store.get(k) || null } };
+  assert.equal(await remaining(env, "dev1", "", 0), FREE_RENDERS_PER_DAY - 2);
+  assert.equal(await remaining(env, "fresh", "", 0), FREE_RENDERS_PER_DAY);
+});
+
+test("with no KV the tool still works rather than refusing everyone", async () => {
+  assert.equal(await remaining({}, "dev1", "", 0), FREE_RENDERS_PER_DAY);
+});
+
+/* ── cost ─────────────────────────────────────────────────────────── */
+
+test("cost is null when the price is unset, never a guessed number", () => {
+  assert.equal(renderCost({}, 3), null);
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "" }, 3), null);
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "nope" }, 3), null);
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0" }, 3), null);
+});
+
+test("cost multiplies images actually produced", () => {
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 3), 0.12);
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 2), 0.08);
+  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 0), 0);
+});
+
+/* ── signed photo links ───────────────────────────────────────────── */
+
+const SIGN_ENV = { SNAP_SIGNING_KEY: "test-signing-key-not-a-real-one" };
+
+test("a link carries the key, the expiry and a signature", async () => {
+  const key = UNCLAIMED_PREFIX + "/" + newId() + "/v1.jpg";
+  const url = new URL("https://eaglebuilt.ai" + await photoUrl(SIGN_ENV, key, 1000));
+  assert.equal(url.pathname, "/api/snap/photo");
+  assert.equal(url.searchParams.get("k"), key);
+  assert.ok(Number(url.searchParams.get("e")) > 1000);
+  assert.ok((url.searchParams.get("s") || "").length > 20);
+});
+
+test("the signature covers both the key and the expiry", async () => {
+  const a = await signPhoto(SIGN_ENV, "unclaimed/x/v1.jpg", 1);
+  assert.notEqual(a, await signPhoto(SIGN_ENV, "unclaimed/y/v1.jpg", 1));
+  assert.notEqual(a, await signPhoto(SIGN_ENV, "unclaimed/x/v1.jpg", 2));
+  assert.notEqual(a, await signPhoto({ SNAP_SIGNING_KEY: "other" }, "unclaimed/x/v1.jpg", 1));
+});
+
+test("no signing key means no link at all, rather than an unsigned one", async () => {
+  assert.equal(await signPhoto({}, "unclaimed/x/v1.jpg", 1), "");
+});
+
+function photoEnv(objects) {
+  return Object.assign({}, SIGN_ENV, {
+    SNAP_PHOTOS: { get: async k => objects[k] ? { body: "bytes", httpMetadata: { contentType: "image/jpeg" } } : null }
+  });
+}
+const KEY_OK = UNCLAIMED_PREFIX + "/" + "a".repeat(32) + "/v1.jpg";
+
+async function fetchPhoto(env, params) {
+  const url = new URL("https://eaglebuilt.ai/api/snap/photo");
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  return snapPhoto(env, url);
+}
+
+test("a correctly signed, unexpired link serves the object", async () => {
+  const exp = Date.now() + 60000;
+  const res = await fetchPhoto(photoEnv({ [KEY_OK]: 1 }), {
+    k: KEY_OK, e: exp, s: await signPhoto(SIGN_ENV, KEY_OK, exp)
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Type"), "image/jpeg");
+  /* private, not public: a shared cache must not outlive the signature. */
+  assert.match(res.headers.get("Cache-Control"), /private/);
+  assert.match(res.headers.get("X-Robots-Tag"), /noindex/);
+});
+
+test("a forged or missing signature gets nothing", async () => {
+  const exp = Date.now() + 60000;
+  const env = photoEnv({ [KEY_OK]: 1 });
+  assert.equal((await fetchPhoto(env, { k: KEY_OK, e: exp, s: "forged" })).status, 404);
+  assert.equal((await fetchPhoto(env, { k: KEY_OK, e: exp })).status, 404);
+  assert.equal((await fetchPhoto(env, { k: KEY_OK })).status, 404);
+});
+
+test("an expired link says so and stops serving", async () => {
+  const exp = Date.now() - 1000;
+  const res = await fetchPhoto(photoEnv({ [KEY_OK]: 1 }), {
+    k: KEY_OK, e: exp, s: await signPhoto(SIGN_ENV, KEY_OK, exp)
+  });
+  assert.equal(res.status, 410);
+});
+
+test("a signature cannot be used to walk out of the photo prefixes", async () => {
+  /* Signed, unexpired, and still refused: the key shape is checked too, so a
+     signing-key leak cannot be turned into a read of anything else in R2. */
+  for (const key of [
+    "secrets/key.txt",
+    "../wrangler.toml",
+    "unclaimed/../claimed/x/v1.jpg",
+    "unclaimed/short/v1.jpg",
+    "other/" + "a".repeat(32) + "/v1.jpg"
+  ]) {
+    const exp = Date.now() + 60000;
+    const res = await fetchPhoto(photoEnv({ [key]: 1 }), {
+      k: key, e: exp, s: await signPhoto(SIGN_ENV, key, exp)
+    });
+    assert.equal(res.status, 404, key + " must not be served");
+  }
+});
+
+test("both prefixes are reachable, so a claimed photo still loads", async () => {
+  for (const prefix of [UNCLAIMED_PREFIX, CLAIMED_PREFIX]) {
+    const key = prefix + "/" + "b".repeat(32) + "/hi1.jpg";
+    const exp = Date.now() + 60000;
+    const res = await fetchPhoto(photoEnv({ [key]: 1 }), {
+      k: key, e: exp, s: await signPhoto(SIGN_ENV, key, exp)
+    });
+    assert.equal(res.status, 200, prefix + " must be serveable");
+  }
+});
+
+/* ── the gate ─────────────────────────────────────────────────────── */
+
+function claimReq(body) {
+  return new Request("https://eaglebuilt.ai/api/snap/claim", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+const never = async () => false;
+const GOOD = {
+  session: "c".repeat(32), name: "Jane Homeowner",
+  email: "jane@example.com", phone: "916-555-0134", consent: true
+};
+
+test("the gate requires all four, consent included", async () => {
+  for (const [field, body] of [
+    ["email", Object.assign({}, GOOD, { email: "not-an-email" })],
+    ["email", Object.assign({}, GOOD, { email: "" })],
+    ["name", Object.assign({}, GOOD, { name: "" })],
+    ["phone", Object.assign({}, GOOD, { phone: "555" })],
+    ["consent", Object.assign({}, GOOD, { consent: false })],
+    ["consent", Object.assign({}, GOOD, { consent: "yes" })]
+  ]) {
+    const res = await snapClaim(claimReq(body), {}, null, never);
+    const d = await res.json();
+    assert.equal(d.ok, false);
+    assert.equal(d.field, field, JSON.stringify(body) + " should fail on " + field);
+  }
+});
+
+test("consent is checked on the server, not taken from the checkbox", async () => {
+  /* A string, a 1 and a missing key must all read as "did not consent": the
+     consent record is what makes the callback lawful, so it is never coerced. */
+  for (const consent of ["true", 1, undefined, null, {}]) {
+    const res = await snapClaim(claimReq(Object.assign({}, GOOD, { consent })), {}, null, never);
+    assert.equal((await res.json()).field, "consent");
+  }
+});
+
+test("a rate-limited claim does not reach validation", async () => {
+  const res = await snapClaim(claimReq(GOOD), {}, null, async () => true);
+  assert.equal(res.status, 429);
+});
+
+test("an expired or unknown session is refused after the fields pass", async () => {
+  const env = Object.assign({}, SIGN_ENV, {
+    SNAP: { get: async () => null, put: async () => {} },
+    SNAP_PHOTOS: { get: async () => null, put: async () => {} }
+  });
+  const d = await (await snapClaim(claimReq(GOOD), env, null, never)).json();
+  assert.equal(d.ok, false);
+  assert.match(d.error, /expired/);
+});
+
+/* ── phase 2 and config ───────────────────────────────────────────── */
+
+test("compose answers a documented 501, not a 404", async () => {
+  const res = await snapCompose(new Request("https://eaglebuilt.ai/api/snap/compose", { method: "POST" }), {});
+  assert.equal(res.status, 501);
+  const d = await res.json();
+  assert.equal(d.ok, false);
+  assert.equal(d.phase, 2);
+});
+
+test("config reports the feature off when a binding is missing", async () => {
+  const url = new URL("https://eaglebuilt.ai/api/snap/config");
+  assert.equal((await (await snapConfig({}, url)).json()).enabled, false);
+  assert.equal((await (await snapConfig({ GEMINI_API_KEY: "k" }, url)).json()).enabled, false);
+  assert.equal((await (await snapConfig({ GEMINI_API_KEY: "k", SNAP_PHOTOS: {} }, url)).json()).enabled, true);
+});
+
+test("config hands the page everything it needs to render the form", async () => {
+  const d = await (await snapConfig({}, new URL("https://eaglebuilt.ai/api/snap/config"))).json();
+  assert.equal(d.styles.length, 6);
+  assert.deepEqual(d.styles.map(s => s.key).sort(), STYLE_KEYS.slice().sort());
+  assert.equal(d.maxEdge, MAX_UPLOAD_EDGE);
+  assert.equal(d.perDay, FREE_RENDERS_PER_DAY);
+  assert.equal(d.variations, VARIATIONS);
+});
+
+/* ── the spec's own numbers ───────────────────────────────────────── */
+
+test("the defaults are the ones the feature was specified with", () => {
+  assert.equal(VARIATIONS, 3);
+  assert.equal(FREE_RENDERS_PER_DAY, 3);
+  assert.equal(MAX_UPLOAD_EDGE, 1536);
+  assert.equal(DEFAULT_BRAND.watermark, "Concept \u2013 eb.ai");
+});

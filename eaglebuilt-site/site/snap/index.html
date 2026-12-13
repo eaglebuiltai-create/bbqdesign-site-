@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snap Your Backyard — see an outdoor kitchen in your own yard</title>
+<meta name="description" content="Take a photo of your backyard and see a custom outdoor kitchen rendered into it, in the style you pick. Free concepts from EagleBuilt AI, licensed contractor CSLB #992251.">
+<link rel="canonical" href="https://eaglebuilt.ai/snap/">
+<link rel="icon" href="/assets/eaglebuilt-emblem.png">
+<meta name="theme-color" content="#070A12">
+
+<!--
+  Snap Your Backyard.
+
+  Mobile first and deliberately so: the whole feature depends on someone
+  standing in their own yard with a phone. Everything above the fold on a
+  phone is capture, style, go. The desktop layout is the same flow widened,
+  not a different page.
+
+  The photo is resized to 1536px on the longest edge BEFORE it is sent. A
+  modern phone shoots 12MP and the model does not need it: the upload drops
+  from ~4MB to ~400KB, which on a yard with one bar of signal is the
+  difference between working and not.
+
+  Branding is a config object, not markup. The same page runs inside the
+  white-label studio by setting window.SNAP_BRAND before this script, or by
+  loading /snap/brands/<id>.json with ?brand=<id>. Nothing below hard-codes
+  the company name, the watermark or the designer URL.
+
+  Renders are CONCEPTS. That word is on the image, under the image, and in
+  the claim dialog, because a photorealistic picture of someone's own house
+  is exactly the kind of thing that gets shown to a spouse as a promise.
+-->
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#070A12; --panel:#0C111C; --panel2:#111A29; --line:#1B2536; --line2:#22304A;
+  --txt:#E7EEF7; --muted:#8DA0B8; --dim:#5F7391;
+  --accent:#2E9BFF; --accentD:#1668C4; --ok:#7FD3AA; --warn:#E7C89A; --bad:#E8342B;
+  --wrap:980px;
+}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--txt);
+  font:16px/1.6 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;padding-bottom:env(safe-area-inset-bottom)}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 16px}
+a{color:var(--accent)}
+
+header{border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
+header .wrap{display:flex;align-items:center;gap:10px;padding:10px 16px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.2px;font-size:15px;
+  color:var(--txt);text-decoration:none}
+.brand img{width:22px;height:22px;border-radius:4px}
+header .sp{flex:1}
+.callLink{font-size:14px;font-weight:700;color:var(--txt);text-decoration:none;white-space:nowrap}
+
+h1{font-size:clamp(25px,6.4vw,40px);line-height:1.13;letter-spacing:-.4px;font-weight:800;margin:26px 0 8px}
+h1 i{color:var(--accent);font-style:normal}
+.sub{color:var(--muted);font-size:clamp(15px,3.6vw,18px);max-width:52ch}
+.lede{margin-bottom:22px}
+
+section{margin:26px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.step{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+.step b{width:23px;height:23px;flex:none;border-radius:50%;background:var(--accent);color:#04101f;
+  font-size:12.5px;font-weight:800;display:grid;place-items:center}
+.step h2{font-size:16px;font-weight:700;letter-spacing:.1px}
+.step .done{background:var(--ok)}
+
+/* ── capture ─────────────────────────────────────────────── */
+.drop{border:1.5px dashed var(--line2);border-radius:13px;padding:26px 16px;text-align:center;
+  background:#0A0F1A;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:#0C1422}
+.drop .big{font-size:33px;line-height:1;margin-bottom:9px}
+.drop p{color:var(--muted);font-size:14.5px}
+.drop .hint{color:var(--dim);font-size:12.5px;margin-top:7px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.shot{position:relative;border-radius:13px;overflow:hidden;border:1px solid var(--line2);background:#000}
+.shot img{display:block;width:100%;height:auto}
+.shot .retake{position:absolute;top:9px;right:9px;background:rgba(7,10,18,.86);border:1px solid var(--line2);
+  color:var(--txt);border-radius:9px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+
+/* ── styles ──────────────────────────────────────────────── */
+.styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.styles button{background:var(--panel2);border:1px solid var(--line2);color:var(--muted);
+  border-radius:10px;padding:12px 8px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:.15s}
+.styles button:hover{border-color:#33507c;color:var(--txt)}
+.styles button[aria-pressed=true]{background:#16233A;border-color:var(--accent);color:var(--txt)}
+.styles button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ── description + voice ─────────────────────────────────── */
+.say{display:flex;gap:8px;align-items:flex-start}
+textarea{flex:1;background:#0A0F1A;border:1px solid var(--line2);color:var(--txt);border-radius:10px;
+  padding:11px 12px;font:inherit;font-size:15px;resize:vertical;min-height:78px}
+textarea:focus{outline:none;border-color:var(--accent)}
+.mic{flex:none;width:46px;height:46px;border-radius:50%;background:var(--panel2);border:1px solid var(--line2);
+  color:var(--muted);font-size:19px;cursor:pointer;display:grid;place-items:center}
+.mic:hover{border-color:#33507c;color:var(--txt)}
+.mic.rec{background:var(--bad);border-color:var(--bad);color:#fff;animation:pulse 1.3s infinite}
+@keyframes pulse{50%{opacity:.55}}
+.micNote{font-size:12.5px;color:var(--dim);margin-top:6px}
+
+/* ── go ──────────────────────────────────────────────────── */
+.go{width:100%;background:var(--accent);border:0;color:#04101f;font:inherit;font-size:17px;font-weight:800;
+  border-radius:12px;padding:15px;cursor:pointer;transition:.15s}
+.go:hover:not(:disabled){background:var(--accentD);color:#fff}
+.go:disabled{opacity:.45;cursor:not-allowed}
+.quota{text-align:center;color:var(--dim);font-size:12.5px;margin-top:9px}
+
+/* ── results ─────────────────────────────────────────────── */
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:720px){.grid{grid-template-columns:repeat(3,1fr)}}
+.render{position:relative;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#000;
+  cursor:zoom-in}
+.render canvas,.render img{display:block;width:100%;height:auto}
+.render .n{position:absolute;top:8px;left:8px;background:rgba(7,10,18,.8);border-radius:6px;
+  padding:3px 8px;font-size:11.5px;color:var(--muted);letter-spacing:.4px}
+.conceptNote{display:flex;gap:9px;align-items:flex-start;background:#131A14;border:1px solid #28402F;
+  border-radius:11px;padding:11px 13px;color:#BFE3CD;font-size:13.5px;margin-top:13px}
+.conceptNote b{color:#DFF3E7}
+
+/* ── gate ────────────────────────────────────────────────── */
+.gate{background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:17px;margin-top:16px}
+.gate h3{font-size:17px;font-weight:800;margin-bottom:5px}
+.gate p.why{color:var(--muted);font-size:14px;margin-bottom:13px}
+.fields{display:grid;gap:9px;grid-template-columns:1fr}
+@media(min-width:620px){.fields{grid-template-columns:1fr 1fr}.fields .full{grid-column:1/-1}}
+label{display:block;font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:var(--dim);
+  font-weight:700;margin-bottom:4px}
+input[type=text],input[type=email],input[type=tel]{width:100%;background:#0A0F1A;border:1px solid var(--line2);
+  color:var(--txt);border-radius:10px;padding:11px 12px;font:inherit;font-size:16px}
+input:focus{outline:none;border-color:var(--accent)}
+.consent{display:flex;gap:9px;align-items:flex-start;margin:13px 0;font-size:13.5px;color:var(--muted)}
+.consent input{margin-top:3px;width:17px;height:17px;flex:none;accent-color:var(--accent)}
+.err{color:#FFB4AF;font-size:13.5px;margin-top:9px;min-height:1px}
+.okmsg{color:var(--ok);font-size:14px;margin-top:9px}
+
+/* ── next steps ──────────────────────────────────────────── */
+.next{display:grid;gap:9px;grid-template-columns:1fr;margin-top:15px}
+@media(min-width:620px){.next{grid-template-columns:1fr 1fr}}
+.next a,.next button{display:block;text-align:center;text-decoration:none;font:inherit;font-size:15px;
+  font-weight:700;border-radius:11px;padding:13px;cursor:pointer;border:1px solid var(--line2);
+  background:var(--panel2);color:var(--txt)}
+.next .primary{background:var(--accent);border-color:var(--accent);color:#04101f}
+.next button:disabled{opacity:.45;cursor:not-allowed}
+.soon{font-size:11.5px;color:var(--dim);text-align:center;margin-top:-3px}
+
+/* ── working ─────────────────────────────────────────────── */
+.working{text-align:center;padding:30px 16px}
+.spin{width:34px;height:34px;border:3px solid var(--line2);border-top-color:var(--accent);border-radius:50%;
+  margin:0 auto 13px;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.working p{color:var(--muted);font-size:14.5px}
+.working .slow{color:var(--dim);font-size:12.5px;margin-top:7px}
+
+.hidden{display:none !important}
+footer{border-top:1px solid var(--line);margin-top:40px;padding:20px 0 34px;color:var(--dim);font-size:12.5px}
+footer a{color:var(--muted)}
+
+/* Lightbox for a closer look. A concept of your own yard is something people
+   pinch to zoom, and a phone cannot do that on a grid cell. */
+.box{position:fixed;inset:0;background:rgba(3,5,10,.95);z-index:60;display:grid;place-items:center;padding:14px}
+.box img{max-width:100%;max-height:88vh;border-radius:10px}
+.box .x{position:absolute;top:12px;right:14px;background:none;border:0;color:var(--muted);font-size:30px;
+  cursor:pointer;line-height:1}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="/" id="brandLink">
+      <img src="/assets/eaglebuilt-emblem.png" alt="" id="brandLogo">
+      <span id="brandName">EagleBuilt AI</span>
+    </a>
+    <span class="sp"></span>
+    <a class="callLink" href="tel:+19163599692" id="brandPhone">(916)&nbsp;359-9692</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="lede">
+    <h1>Snap your backyard.<br><i>See the kitchen in it.</i></h1>
+    <p class="sub">Take one photo from where you'd stand to look at it. Pick a style.
+      You'll get three concepts built into your own yard — your house, your fence, your trees.</p>
+  </div>
+
+  <!-- 1 ─ photo -->
+  <section class="card" id="sPhoto">
+    <div class="step"><b id="n1">1</b><h2>Your yard</h2></div>
+
+    <div class="drop" id="drop" role="button" tabindex="0"
+         aria-label="Take or choose a photo of your backyard">
+      <div class="big">&#128247;</div>
+      <p><strong>Take a photo</strong> or choose one</p>
+      <p class="hint">Stand back far enough to see the whole area and some of the house.</p>
+    </div>
+    <!-- capture="environment" opens the rear camera straight away on a phone,
+         and is ignored on desktop, where this stays an ordinary file picker. -->
+    <input type="file" id="file" accept="image/*" capture="environment">
+
+    <div class="shot hidden" id="shot">
+      <img id="shotImg" alt="Your backyard photo">
+      <button class="retake" id="retake" type="button">Retake</button>
+    </div>
+  </section>
+
+  <!-- 2 ─ style -->
+  <section class="card" id="sStyle">
+    <div class="step"><b id="n2">2</b><h2>Pick a style</h2></div>
+    <div class="styles" id="styles" role="group" aria-label="Style"></div>
+  </section>
+
+  <!-- 3 ─ words -->
+  <section class="card" id="sSay">
+    <div class="step"><b id="n3">3</b><h2>Anything you want in it? <span style="color:var(--dim);font-weight:400">Optional</span></h2></div>
+    <div class="say">
+      <textarea id="desc" maxlength="600" placeholder="A built-in grill and a side burner, bar seating for four, a pizza oven on the end&hellip;"></textarea>
+      <button class="mic" id="mic" type="button" title="Say it instead" aria-label="Record a description">&#127908;</button>
+    </div>
+    <p class="micNote" id="micNote">Tap the mic to say it instead.</p>
+  </section>
+
+  <!-- go -->
+  <section>
+    <button class="go" id="go" type="button" disabled>Show me my backyard</button>
+    <p class="quota" id="quota"></p>
+  </section>
+
+  <!-- working -->
+  <section class="working hidden" id="working">
+    <div class="spin"></div>
+    <p id="workingMsg">Building your concepts&hellip;</p>
+    <p class="slow">Three renders, about 20&ndash;40 seconds. Keep this page open.</p>
+  </section>
+
+  <!-- results -->
+  <section class="hidden" id="results">
+    <div class="step"><b class="done">&#10003;</b><h2>Your concepts</h2></div>
+    <div class="grid" id="grid"></div>
+
+    <div class="conceptNote">
+      <span>&#9432;</span>
+      <span><b>These are concepts, not construction drawings.</b> They show how the
+        style could sit in your yard. Real dimensions, equipment cutouts, gas and
+        electrical runs and the actual price all come from a site visit and the
+        design tool.</span>
+    </div>
+
+    <!-- gate -->
+    <div class="gate" id="gate">
+      <h3>Want to keep these?</h3>
+      <p class="why">We'll send the full-size versions and call you back within one
+        business day to talk through what it would actually take.</p>
+      <div class="fields">
+        <div><label for="fName">Name</label><input type="text" id="fName" autocomplete="name"></div>
+        <div><label for="fPhone">Phone</label><input type="tel" id="fPhone" autocomplete="tel"></div>
+        <div><label for="fEmail">Email</label><input type="email" id="fEmail" autocomplete="email"></div>
+        <div><label for="fZip">ZIP</label><input type="text" id="fZip" autocomplete="postal-code" inputmode="numeric" maxlength="5" placeholder="95746"></div>
+      </div>
+      <label class="consent" for="fConsent">
+        <input type="checkbox" id="fConsent">
+        <span>Yes, <span class="bname">EagleBuilt AI</span> can contact me about this project by
+          phone, text or email. We don't sell or share your details.
+          <a href="/privacy/" target="_blank" rel="noopener">Privacy</a>.</span>
+      </label>
+      <button class="go" id="claim" type="button">Send me the full-size concepts</button>
+      <p class="err" id="claimErr"></p>
+    </div>
+
+    <div class="hidden" id="claimed">
+      <p class="okmsg" id="claimedMsg">Sent. The full-size versions are on their way and we'll call you back within one business day.</p>
+      <div class="next">
+        <a class="primary" id="buildIt" href="#">Make it buildable &rarr;</a>
+        <button id="inYard" type="button" disabled>See my design in my yard</button>
+      </div>
+      <p class="soon">Rendering your actual island into this photo is coming next.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  <p id="footLic">EagleBuilt AI &middot; Licensed California contractor, CSLB #992251 &middot; Granite Bay</p>
+  <p style="margin-top:6px">Photos you upload are private, are never published, and unclaimed
+     ones are deleted automatically after <span id="retDays">30</span> days.</p>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ── branding ──────────────────────────────────────────────────────
+     Everything the white-label build needs to change lives in this one
+     object. window.SNAP_BRAND wins over the defaults, and ?brand=<id>
+     fetches /snap/brands/<id>.json and applies it before anything renders.
+     Nothing below reads a company name from the DOM. */
+  var BRAND = Object.assign({
+    id: "eaglebuilt",
+    name: "EagleBuilt AI",
+    watermark: "Concept – eb.ai",
+    designerUrl: "/design/app/",
+    phone: "(916) 359-9692",
+    phoneHref: "tel:+19163599692",
+    logo: "/assets/eaglebuilt-emblem.png",
+    home: "/",
+    licence: "EagleBuilt AI · Licensed California contractor, CSLB #992251 · Granite Bay"
+  }, window.SNAP_BRAND || {});
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function applyBrand() {
+    $("brandName").textContent = BRAND.name;
+    $("brandLogo").src = BRAND.logo;
+    $("brandLink").href = BRAND.home;
+    $("brandPhone").textContent = BRAND.phone;
+    $("brandPhone").href = BRAND.phoneHref;
+    $("footLic").textContent = BRAND.licence;
+    Array.prototype.forEach.call(document.querySelectorAll(".bname"), function (el) {
+      el.textContent = BRAND.name;
+    });
+    document.title = "Snap Your Backyard — " + BRAND.name;
+  }
+
+  /* ── state ─────────────────────────────────────────────────────── */
+  var photoBlob = null;        // the resized JPEG actually sent
+  var style = "modern";
+  var session = null;
+  var renders = [];            // [{n, url}]
+  var claimedRenders = null;   // clean URLs once the gate is passed
+  var busy = false;
+
+  /* A device id so the three-a-day ceiling survives a page reload. Not an
+     identifier we do anything else with, and never sent anywhere but our own
+     render endpoint. */
+  var DEVICE_KEY = "eaglebuilt.snap.device";
+  var deviceId = "";
+  try {
+    deviceId = localStorage.getItem(DEVICE_KEY) || "";
+    if (!deviceId) {
+      var b = new Uint8Array(12);
+      crypto.getRandomValues(b);
+      deviceId = Array.prototype.map.call(b, function (x) {
+        return x.toString(16).padStart(2, "0");
+      }).join("");
+      localStorage.setItem(DEVICE_KEY, deviceId);
+    }
+  } catch (e) { /* private browsing: the per-IP limit still applies */ }
+
+  /* ── photo: resize before upload ───────────────────────────────────
+     A 12MP phone photo is ~4MB and the model gains nothing from it. Drawing
+     it through a canvas at 1536px costs a few hundred milliseconds and turns
+     a failed upload on a weak signal into a working one. Orientation is
+     handled by the browser when the image is decoded, so EXIF rotation does
+     not need unpicking by hand. */
+  var MAX_EDGE = 1536;
+
+  function resize(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) { URL.revokeObjectURL(url); reject(new Error("unreadable")); return; }
+        var scale = Math.min(1, MAX_EDGE / Math.max(w, h));
+        var cw = Math.round(w * scale), ch = Math.round(h * scale);
+        var c = document.createElement("canvas");
+        c.width = cw; c.height = ch;
+        var g = c.getContext("2d");
+        g.drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (blob) {
+          if (!blob) { reject(new Error("encode failed")); return; }
+          resolve({ blob: blob, w: cw, h: ch, preview: c.toDataURL("image/jpeg", 0.8) });
+        }, "image/jpeg", 0.86);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("unreadable")); };
+      img.src = url;
+    });
+  }
+
+  function tookPhoto(file) {
+    if (!file || !/^image\//.test(file.type)) {
+      alert("That file isn't a photo. Try again with a picture of your yard.");
+      return;
+    }
+    resize(file).then(function (out) {
+      photoBlob = out.blob;
+      $("shotImg").src = out.preview;
+      $("shot").classList.remove("hidden");
+      $("drop").classList.add("hidden");
+      $("n1").classList.add("done");
+      $("n1").innerHTML = "&#10003;";
+      refreshGo();
+    }).catch(function () {
+      alert("We couldn't read that photo. Try taking a new one.");
+    });
+  }
+
+  $("drop").addEventListener("click", function () { $("file").click(); });
+  $("drop").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); }
+  });
+  $("file").addEventListener("change", function (e) {
+    if (e.target.files && e.target.files[0]) tookPhoto(e.target.files[0]);
+  });
+  $("retake").addEventListener("click", function () {
+    photoBlob = null;
+    $("file").value = "";
+    $("shot").classList.add("hidden");
+    $("drop").classList.remove("hidden");
+    $("n1").classList.remove("done");
+    $("n1").textContent = "1";
+    refreshGo();
+  });
+  ["dragover", "dragleave", "drop"].forEach(function (ev) {
+    $("drop").addEventListener(ev, function (e) {
+      e.preventDefault();
+      $("drop").classList.toggle("over", ev === "dragover");
+      if (ev === "drop" && e.dataTransfer.files[0]) tookPhoto(e.dataTransfer.files[0]);
+    });
+  });
+
+  /* ── styles ────────────────────────────────────────────────────── */
+  var FALLBACK_STYLES = [
+    { key: "modern", label: "Modern" }, { key: "tuscan", label: "Tuscan" },
+    { key: "rustic", label: "Rustic" }, { key: "coastal", label: "Coastal" },
+    { key: "desert", label: "Desert" }, { key: "traditional", label: "Traditional" }
+  ];
+
+  function paintStyles(list) {
+    var box = $("styles");
+    box.innerHTML = "";
+    list.forEach(function (s) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = s.label;
+      b.setAttribute("aria-pressed", String(s.key === style));
+      b.addEventListener("click", function () {
+        style = s.key;
+        Array.prototype.forEach.call(box.children, function (c) {
+          c.setAttribute("aria-pressed", String(c === b));
+        });
+        $("n2").classList.add("done");
+        $("n2").innerHTML = "&#10003;";
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* ── voice: the same endpoint Design Eagle uses ────────────────────
+     No new server route and no second vendor. Record, post the blob, drop
+     the text into the textarea where it can be edited — a transcript that
+     lands as plain editable text is far less annoying than one that is
+     acted on directly and got a word wrong. */
+  var media = null, chunks = [], recording = false;
+
+  function micSupported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  }
+
+  if (!micSupported()) {
+    $("mic").classList.add("hidden");
+    $("micNote").textContent = "";
+  }
+
+  $("mic").addEventListener("click", function () {
+    if (recording) { stopRec(); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      chunks = [];
+      media = new MediaRecorder(stream);
+      media.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      media.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        sendAudio(new Blob(chunks, { type: media.mimeType || "audio/webm" }));
+      };
+      media.start();
+      recording = true;
+      $("mic").classList.add("rec");
+      $("micNote").textContent = "Listening… tap again to stop.";
+    }).catch(function () {
+      $("micNote").textContent = "No microphone access — type it instead.";
+    });
+  });
+
+  function stopRec() {
+    recording = false;
+    $("mic").classList.remove("rec");
+    $("micNote").textContent = "Writing that down…";
+    try { media.stop(); } catch (e) {}
+  }
+
+  function sendAudio(blob) {
+    var body = new FormData();
+    body.append("audio", blob, "note.webm");
+    fetch("/api/design-eagle/voice/transcribe", { method: "POST", body: body })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.text) {
+          var t = $("desc");
+          t.value = (t.value ? t.value.trim() + " " : "") + d.text;
+          $("micNote").textContent = "Got it — edit it if it misheard.";
+        } else {
+          $("micNote").textContent = (d && d.error) || "That didn't come through. Type it instead.";
+        }
+      })
+      .catch(function () { $("micNote").textContent = "That didn't come through. Type it instead."; });
+  }
+
+  /* ── watermark ─────────────────────────────────────────────────────
+     Drawn here rather than on the server because a Worker has no canvas.
+     It marks the preview as a concept, which is its job; it is not a
+     copy-protection scheme and is not pretending to be one. The clean
+     full-size files are what the gate actually controls, and those only
+     ever leave the bucket through a signed link after a claim. */
+  function watermarked(url, n) {
+    var wrap = document.createElement("div");
+    wrap.className = "render";
+
+    var tag = document.createElement("span");
+    tag.className = "n";
+    tag.textContent = "Concept " + n;
+    wrap.appendChild(tag);
+
+    var c = document.createElement("canvas");
+    wrap.appendChild(c);
+
+    var img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = function () {
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      var g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+
+      var pad = Math.round(c.width * 0.022);
+      var size = Math.max(13, Math.round(c.width * 0.028));
+      g.font = "700 " + size + "px Inter, system-ui, sans-serif";
+      var text = BRAND.watermark;
+      var w = g.measureText(text).width;
+
+      /* A plate behind the text, because a bare label disappears into a
+         bright patio or a dark shrub depending on where it lands. */
+      g.fillStyle = "rgba(7,10,18,.62)";
+      g.fillRect(c.width - w - pad * 2.4, c.height - size - pad * 2.1,
+                 w + pad * 1.4, size + pad * 1.1);
+      g.fillStyle = "rgba(255,255,255,.93)";
+      g.textBaseline = "top";
+      g.fillText(text, c.width - w - pad * 1.7, c.height - size - pad * 1.55);
+    };
+    img.onerror = function () {
+      wrap.innerHTML = '<div style="padding:22px;color:var(--dim);font-size:13px">' +
+        'This concept didn\'t load. Try rendering again.</div>';
+    };
+    img.src = url;
+
+    wrap.addEventListener("click", function () { lightbox(c.toDataURL("image/jpeg", 0.92)); });
+    return wrap;
+  }
+
+  function lightbox(src) {
+    var box = document.createElement("div");
+    box.className = "box";
+    box.innerHTML = '<button class="x" aria-label="Close">&times;</button>';
+    var i = document.createElement("img");
+    i.src = src;
+    box.appendChild(i);
+    box.addEventListener("click", function () { box.remove(); });
+    document.body.appendChild(box);
+  }
+
+  /* ── render ────────────────────────────────────────────────────── */
+  function refreshGo() { $("go").disabled = busy || !photoBlob; }
+
+  $("go").addEventListener("click", function () {
+    if (!photoBlob || busy) return;
+    busy = true;
+    refreshGo();
+    $("working").classList.remove("hidden");
+    $("results").classList.add("hidden");
+
+    var body = new FormData();
+    body.append("photo", photoBlob, "yard.jpg");
+    body.append("style", style);
+    body.append("description", $("desc").value.slice(0, 600));
+    body.append("deviceId", deviceId);
+    body.append("brand", JSON.stringify({
+      id: BRAND.id, name: BRAND.name, watermark: BRAND.watermark, designerUrl: BRAND.designerUrl
+    }));
+
+    fetch("/api/snap/render", { method: "POST", body: body })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (res) {
+        busy = false;
+        $("working").classList.add("hidden");
+        refreshGo();
+        var d = res.d || {};
+        if (!d.ok) {
+          $("quota").textContent = d.message || d.error || "That didn't work. Try again.";
+          return;
+        }
+        session = d.session;
+        renders = d.renders || [];
+        if (d.watermark) BRAND.watermark = d.watermark;
+        var grid = $("grid");
+        grid.innerHTML = "";
+        renders.forEach(function (r) { grid.appendChild(watermarked(r.url, r.n)); });
+        $("results").classList.remove("hidden");
+        showQuota(d.remaining);
+        $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+      })
+      .catch(function () {
+        busy = false;
+        $("working").classList.add("hidden");
+        refreshGo();
+        $("quota").textContent = "That didn't work. Check your signal and try again.";
+      });
+  });
+
+  function showQuota(left) {
+    if (left === undefined || left === null) { $("quota").textContent = ""; return; }
+    $("quota").textContent = left > 0
+      ? left + " free " + (left === 1 ? "concept set" : "concept sets") + " left today"
+      : "That's today's free concepts. More tomorrow.";
+  }
+
+  /* ── the gate ──────────────────────────────────────────────────── */
+  $("claim").addEventListener("click", function () {
+    var btn = $("claim");
+    if (btn.disabled) return;
+    $("claimErr").textContent = "";
+
+    var payload = {
+      session: session,
+      name: $("fName").value.trim(),
+      phone: $("fPhone").value.trim(),
+      email: $("fEmail").value.trim(),
+      zip: $("fZip").value.trim(),
+      consent: $("fConsent").checked
+    };
+    if (!payload.consent) { $("claimErr").textContent = "Please tick the box so we can contact you."; return; }
+
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+
+    fetch("/api/snap/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        btn.disabled = false;
+        btn.textContent = "Send me the full-size concepts";
+        if (!d || !d.ok) {
+          $("claimErr").textContent = (d && d.error) || "That didn't send. Call " + BRAND.phone + ".";
+          return;
+        }
+        claimedRenders = d.renders || [];
+        $("gate").classList.add("hidden");
+        $("claimed").classList.remove("hidden");
+        handoff();
+      })
+      .catch(function () {
+        btn.disabled = false;
+        btn.textContent = "Send me the full-size concepts";
+        $("claimErr").textContent = "That didn't send. Call " + BRAND.phone + ".";
+      });
+  });
+
+  /* ── "Make it buildable" ───────────────────────────────────────────
+     Opens the designer with the style preloaded and this snap attached, so
+     the island they end up pricing starts from the concept they just chose
+     rather than from a blank slate.
+
+     The handoff rides in its own localStorage key and in the query string.
+     It must NOT touch "eaglebuilt.design.v2" — that is the designer's own
+     autosave, and writing to it would overwrite whatever the visitor had
+     open in another tab. */
+  function handoff() {
+    var parcel = {
+      session: session,
+      style: style,
+      notes: $("desc").value.slice(0, 600),
+      photo: (claimedRenders && claimedRenders[0] && claimedRenders[0].url) ||
+             (renders[0] && renders[0].url) || "",
+      at: Date.now()
+    };
+    try { localStorage.setItem("eaglebuilt.snap.handoff", JSON.stringify(parcel)); } catch (e) {}
+    $("buildIt").href = BRAND.designerUrl +
+      (BRAND.designerUrl.indexOf("?") < 0 ? "?" : "&") +
+      "style=" + encodeURIComponent(style) + "&snap=" + encodeURIComponent(session || "");
+  }
+
+  /* Phase 2. The endpoint answers 501 today; this asks once so the button
+     switches itself on the day the server starts saying yes, with no second
+     deploy of this page. */
+  function probeCompose() {
+    fetch("/api/snap/compose", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ probe: true })
+    }).then(function (r) {
+      if (r.status !== 501) {
+        $("inYard").disabled = false;
+        var note = document.querySelector(".soon");
+        if (note) note.textContent = "";
+      }
+    }).catch(function () {});
+  }
+
+  $("inYard").addEventListener("click", function () {
+    if ($("inYard").disabled) return;
+    window.location.href = BRAND.designerUrl +
+      (BRAND.designerUrl.indexOf("?") < 0 ? "?" : "&") +
+      "snap=" + encodeURIComponent(session || "") + "&compose=1";
+  });
+
+  /* ── boot ──────────────────────────────────────────────────────── */
+  function boot(cfg) {
+    applyBrand();
+    paintStyles((cfg && cfg.styles && cfg.styles.length) ? cfg.styles : FALLBACK_STYLES);
+    if (cfg && cfg.maxEdge) MAX_EDGE = cfg.maxEdge;
+    if (cfg && cfg.retentionDays) $("retDays").textContent = String(cfg.retentionDays);
+    if (cfg && cfg.enabled === false) {
+      $("go").disabled = true;
+      $("quota").textContent = "Backyard renders are switched off right now. Call " +
+        BRAND.phone + " and we'll draw it by hand.";
+      return;
+    }
+    if (cfg) showQuota(cfg.remaining);
+    refreshGo();
+    probeCompose();
+  }
+
+  var brandId = new URLSearchParams(location.search).get("brand");
+  var brandReady = brandId
+    ? fetch("/snap/brands/" + encodeURIComponent(brandId) + ".json")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (b) { if (b) BRAND = Object.assign(BRAND, b); })
+        .catch(function () {})
+    : Promise.resolve();
+
+  brandReady.then(function () {
+    return fetch("/api/snap/config?device=" + encodeURIComponent(deviceId))
+      .then(function (r) { return r.json(); })
+      .catch(function () { return null; });
+  }).then(boot);
+
+})();
+</script>
+</body>
+</html>
