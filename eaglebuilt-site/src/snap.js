@@ -420,8 +420,13 @@ async function renderOne(env, photoB64, photoMime, styleKey, description, variat
     if (!r.ok) {
       let detail = "";
       try { detail = (await r.text()).slice(0, 300); } catch (e) {}
-      console.log("snap: gemini " + r.status + " " + detail.replace(key, "***"));
-      return { ok: false, error: "render failed", status: r.status };
+      /* detail travels with the result, not only to console: the console
+         line is gone in a day, while the cost-log entry in KV is what
+         anyone actually reads a week later when asking why a render
+         failed. It is already key-redacted and capped at 300 chars. */
+      const safe = detail.replace(key, "***");
+      console.log("snap: gemini " + r.status + " " + safe);
+      return { ok: false, error: safe || "render failed", status: r.status };
     }
     const data = await r.json();
     const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
@@ -522,12 +527,35 @@ export async function snapRender(request, env, ctx, limited) {
   }
 
   const ok = renders.length;
+
+  /* Why the failures are recorded rather than swallowed: the visitor gets a
+     deliberately vague "try a photo from further back", because the real
+     reason is usually about the model or the key and is no use to them. That
+     left nobody able to tell a bad photo from an expired key, a wrong model
+     id or a quota wall — every one of them looked identical from outside,
+     and the first live call failed in a second flat with nothing to go on.
+     The upstream status and message are small, bounded, and contain no
+     credential: the key travels in a request header, never in a response. */
+  const failures = results.filter(function (r) { return !r.ok; });
+  const firstFail = failures.length ? {
+    status: failures[0].status || null,
+    error: String(failures[0].error || "").slice(0, 300)
+  } : null;
+  if (firstFail) {
+    console.error("snap render failed " + JSON.stringify({
+      failed: failures.length, of: VARIATIONS,
+      model: clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT,
+      status: firstFail.status, error: firstFail.error
+    }));
+  }
+
   await later(ctx, Promise.all([
     spend(env, deviceId, "", started),
     logCost(env, {
       session: session, kind: "render", model: clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT,
       size: "1K", requested: VARIATIONS, produced: ok, style: styleKey,
-      brand: brand.id, usd: renderCost(env, ok, "1K"), ms: Date.now() - started
+      brand: brand.id, usd: renderCost(env, ok, "1K"), ms: Date.now() - started,
+      fail: firstFail
     }),
     env.SNAP ? env.SNAP.put("session:" + session, JSON.stringify({
       session: session, style: styleKey, description: description, brand: brand,
