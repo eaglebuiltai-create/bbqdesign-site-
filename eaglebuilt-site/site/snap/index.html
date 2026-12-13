@@ -6,6 +6,17 @@
 <title>Snap Your Backyard — see an outdoor kitchen in your own yard</title>
 <meta name="description" content="Take a photo of your backyard and see a custom outdoor kitchen rendered into it, in the style you pick. Free concepts from EagleBuilt AI, licensed contractor CSLB #992251.">
 <link rel="canonical" href="https://eaglebuilt.ai/snap/">
+<!-- noindex while the feature is switched off. The page is deployed but the
+     R2 bucket, the KV namespace and the Gemini key do not exist yet, so it
+     currently tells visitors the renders are unavailable. A page that says
+     that is worse than no page at all in the index, and it would compete for
+     the same local terms as the pages that do work.
+
+     TAKE THIS OUT once /api/snap/config reports enabled:true, and add /snap/
+     to sitemap.xml at the same time — it is deliberately absent from the
+     sitemap today for the same reason. "follow" stays so the links out of
+     here still pass. -->
+<meta name="robots" content="noindex, follow">
 <link rel="icon" href="/assets/eaglebuilt-emblem.png">
 <meta name="theme-color" content="#070A12">
 
