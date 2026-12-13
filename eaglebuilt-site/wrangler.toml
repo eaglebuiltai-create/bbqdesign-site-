@@ -64,13 +64,32 @@ preview_urls = true
 
 # Snap Your Backyard. SNAP_MODEL is here rather than in code so swapping the
 # image model is a config change: Google ships these fast and the REST shape
-# is shared across them. SNAP_COST_PER_IMAGE_USD is what the cost log
-# multiplies by — set it from the model's current published price, and leave
-# it unset rather than guessing, because the log records cost null when it is
-# missing and a missing number is obvious where a wrong one is not.
+# is shared across them.
+#
+# The two prices are what the cost log multiplies by. They are Google's
+# published OUTPUT-image prices for gemini-3.1-flash-image, checked
+# 2026-12-13 against both aistudio.google.com/docs/pricing and
+# cloud.google.com/model-garden/pricing, which agree:
+#
+#   image output  $60.00 per 1M tokens
+#   1K (1024px)   1,120 tokens  = $0.067   <- the three previews a visit makes
+#   2K (2048px)   1,680 tokens  = $0.101   <- the three originals a claim adds
+#
+# So an unclaimed visit costs about $0.20 and a claimed one about $0.50.
+#
+# Two numbers rather than one because conflating the passes would misreport
+# both. They exclude the input side — the visitor's photo plus the prompt,
+# roughly 1,620 tokens at $0.50/1M, about $0.0008 a call or near enough 1% —
+# so the logged figure is a slight underestimate rather than a blend that
+# cannot be checked against a price list.
+#
+# RE-CHECK THESE when SNAP_MODEL changes. A stale price here is worse than no
+# price: renderCost records null when a var is unset, and a missing cost is
+# obvious in a report where a wrong one is not.
 [vars]
 SNAP_MODEL = "gemini-3.1-flash-image"
-# SNAP_COST_PER_IMAGE_USD = "0.00"
+SNAP_COST_1K_USD = "0.067"
+SNAP_COST_2K_USD = "0.101"
 
 # run_worker_first is on so the www → apex 301 in src/worker.js runs before a
 # static file is served. Workers _redirects are path-only and cannot redirect
@@ -148,12 +167,19 @@ id = "709d991f346346ef93e1c8f15a6164a1"
 #   npx.cmd --yes wrangler r2 bucket lifecycle add eaglebuilt-snap \
 #     --name expire-unclaimed --prefix unclaimed/ --expire-days 30
 # Check it with:  npx.cmd --yes wrangler r2 bucket lifecycle list eaglebuilt-snap
-# COMMENTED OUT until the bucket and the namespace below actually exist. Run
-# the commands above, paste the id the kv create prints, then uncomment both
-# blocks and deploy. They are left commented so an unrelated deploy today
-# still succeeds: with no bindings Snap answers "not switched on yet" and
-# nothing else on the site changes, whereas a placeholder namespace id fails
-# the whole deploy — and the site is the thing that must never go dark.
+# STILL COMMENTED OUT: R2 is not enabled on this Cloudflare account yet.
+# Creating the bucket on 2026-12-13 failed with
+#   "Please enable R2 through the Cloudflare Dashboard" [code: 10042]
+# which is a one-time opt-in with its own terms and billing, on the dashboard
+# under R2 Object Storage. Nobody can do that from the CLI.
+#
+# Once R2 is enabled, run the two commands above, then uncomment these three
+# lines and deploy. Until then Snap reports "not switched on yet" and nothing
+# else on the site is affected — the KV namespace below is real and already
+# bound, so the quota ledger and the cost log are ready and waiting.
+#
+# Uncommenting before the bucket exists fails the whole deploy, and the site
+# is the thing that must never go dark.
 #[[r2_buckets]]
 #binding = "SNAP_PHOTOS"
 #bucket_name = "eaglebuilt-snap"
@@ -163,9 +189,9 @@ id = "709d991f346346ef93e1c8f15a6164a1"
 # on every render rather than on every lead, and because the studio build
 # needs this one and not the others.
 #   npx.cmd --yes wrangler kv namespace create SNAP
-#[[kv_namespaces]]
-#binding = "SNAP"
-#id = "PASTE_THE_SNAP_NAMESPACE_ID"   <- the id the create command prints
+[[kv_namespaces]]
+binding = "SNAP"
+id = "bc9e521311944c93a6d81c0ed0766912"
 
 # Quarter-hourly. These arrive about one a month, so this is about a lead
 # not sitting unseen for half a day rather than about throughput.
