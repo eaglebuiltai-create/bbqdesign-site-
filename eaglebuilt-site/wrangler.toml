@@ -167,22 +167,27 @@ id = "709d991f346346ef93e1c8f15a6164a1"
 #   npx.cmd --yes wrangler r2 bucket lifecycle add eaglebuilt-snap \
 #     --name expire-unclaimed --prefix unclaimed/ --expire-days 30
 # Check it with:  npx.cmd --yes wrangler r2 bucket lifecycle list eaglebuilt-snap
-# STILL COMMENTED OUT: R2 is not enabled on this Cloudflare account yet.
-# Creating the bucket on 2026-12-13 failed with
+# The bucket and its 30-day rule on unclaimed/ were made by hand in the
+# dashboard on 2026-12-13, not by the commands above, and that is worth
+# knowing before anyone trusts those commands: this account's wrangler OAuth
+# grant carries no R2 scope at all (check `wrangler whoami` — there is no r2
+# line), and the API answers a token that cannot see R2 with
 #   "Please enable R2 through the Cloudflare Dashboard" [code: 10042]
-# which is a one-time opt-in with its own terms and billing, on the dashboard
-# under R2 Object Storage. Nobody can do that from the CLI.
+# which reads exactly like the account never having opted in. It cost five
+# failed attempts to tell those two apart. `wrangler logout` and a fresh
+# login did not add the scope. So until that grant changes, every R2 command
+# here will fail no matter what state the bucket is in — use the dashboard,
+# or an API token with R2 Admin in CLOUDFLARE_API_TOKEN.
 #
-# Once R2 is enabled, run the two commands above, then uncomment these three
-# lines and deploy. Until then Snap reports "not switched on yet" and nothing
-# else on the site is affected — the KV namespace below is real and already
-# bound, so the quota ledger and the cost log are ready and waiting.
+# Deploying does NOT need the R2 scope: the binding is resolved server-side
+# from the name below, so `wrangler deploy` works on the Workers scope alone.
 #
-# Uncommenting before the bucket exists fails the whole deploy, and the site
-# is the thing that must never go dark.
-#[[r2_buckets]]
-#binding = "SNAP_PHOTOS"
-#bucket_name = "eaglebuilt-snap"
+# NEVER attach a public r2.dev URL or a custom domain to this bucket. Photos
+# of people's houses are served only through the Worker's signed links, and a
+# public URL would make every upload reachable by anyone guessing the path.
+[[r2_buckets]]
+binding = "SNAP_PHOTOS"
+bucket_name = "eaglebuilt-snap"
 
 # Snap's ledger: the per-day render counters, one record per session, and the
 # cost line for every render. Separate from CHAT_LEADS because it is written
