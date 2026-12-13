@@ -39,6 +39,16 @@ import { FAILED_REPLY, SAVED_REPLY, visitorReply } from "./chat-honesty.js";
    identical copy because it is one self-contained file and cannot import,
    and a test asserts the two never drift. */
 import { taggedSource } from "./service-area.js";
+/* Snap Your Backyard: photo in, three concept renders out. Its own module
+   because it owns an R2 bucket, a quota ledger and a signing scheme, and
+   because the white-label studio imports it whole. */
+import {
+  snapRender,
+  snapClaim,
+  snapPhoto,
+  snapConfig,
+  snapCompose
+} from "./snap.js";
 import {
   CONFIG as EAGLE,
   MODEL_SYSTEM,
@@ -88,7 +98,14 @@ const RATE_LIMITS = {
   eagleSession: EAGLE.voiceLimits.sessionPerWindow, // HMAC session mints, separate from speak
   eagleHear: 12,  // server transcription when the browser has no speech API
   share: 30,     // short links minted for a design, one per share or quote
-  eagleMiss: 30   // training notes when a turn does not land
+  eagleMiss: 30,  // training notes when a turn does not land
+  /* Snap burst guard, not the quota. The real ceiling is three renders per
+     device per day in KV; this only stops one address hammering a route that
+     costs money per call. Each render is three images, so 8 is 24 images in
+     ten minutes from one connection — generous for a household behind one
+     NAT, cheap enough to absorb. */
+  snapRender: 8,
+  snapClaim: 6
 };
 const hits = new Map();
 
@@ -103,7 +120,10 @@ export default {
     else await work;
   },
 
-  async fetch(request, env) {
+  /* ctx is here for Snap: storing a photo, counting a render against the
+     day's quota and writing the cost line all happen after the response is
+     on its way, so the visitor waits for the images and nothing else. */
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     /* Apex is the canonical host. request.url carries it in production.
@@ -225,6 +245,40 @@ export default {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
       if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
       return cors(await shareSave(request, env, url), request, true);
+    }
+
+    /* ── Snap Your Backyard ─────────────────────────────────────────────
+       render and claim take `limited` as an argument rather than importing
+       it: the rate buckets, the Durable Object binding and the fallback
+       counter all live in this file, and snap.js should not need to know
+       about any of them to be lifted into the studio. */
+    if (url.pathname === "/api/snap/config") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await snapConfig(env, url), request, true);
+    }
+    if (url.pathname === "/api/snap/render") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapRender(request, env, ctx, limited), request, true);
+    }
+    if (url.pathname === "/api/snap/claim") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapClaim(request, env, ctx, limited), request, true);
+    }
+    /* Phase 2. Answers 501 so the designer can wire the button now and the
+       shape is agreed before anything is built against it. */
+    if (url.pathname === "/api/snap/compose") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapCompose(request, env), request, true);
+    }
+    /* Not CORS-wrapped and not cross-origin: this is an <img> source, and the
+       signature in the query string is what authorises it. */
+    if (url.pathname === "/api/snap/photo") {
+      if (request.method !== "GET") return json({ error: "GET only" }, 405);
+      return snapPhoto(env, url);
     }
     /* Short share links. Must sit before the asset handler, and the trailing
        slash form is here because mail clients add one. */

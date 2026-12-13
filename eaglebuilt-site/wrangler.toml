@@ -20,7 +20,13 @@
 #   npx wrangler secret put XAI_API_KEY
 #   npx wrangler secret put LEAD_SLACK_WEBHOOK_URL
 #   npx wrangler secret put ELEVENLABS_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY     <- Snap Your Backyard
+#   npx wrangler secret put SNAP_SIGNING_KEY   <- any long random string
 # Do not put a key or a webhook URL in this file or in client JavaScript.
+#
+# SNAP_SIGNING_KEY signs the short-lived photo URLs. Rotating it invalidates
+# every outstanding link immediately, which is the right behaviour if one ever
+# leaks; already-claimed customers just reopen their page.
 #
 # EAGLE_LIMITS is the shared per-IP counter for chat, leads, and Design Eagle
 # voice. One Durable Object per address. KV cannot do this: one key accepts
@@ -55,6 +61,16 @@ routes = [
 # which is how you reach the site if a custom domain ever has trouble.
 workers_dev = true
 preview_urls = true
+
+# Snap Your Backyard. SNAP_MODEL is here rather than in code so swapping the
+# image model is a config change: Google ships these fast and the REST shape
+# is shared across them. SNAP_COST_PER_IMAGE_USD is what the cost log
+# multiplies by — set it from the model's current published price, and leave
+# it unset rather than guessing, because the log records cost null when it is
+# missing and a missing number is obvious where a wrong one is not.
+[vars]
+SNAP_MODEL = "gemini-3.1-flash-image"
+# SNAP_COST_PER_IMAGE_USD = "0.00"
 
 # run_worker_first is on so the www → apex 301 in src/worker.js runs before a
 # static file is served. Workers _redirects are path-only and cannot redirect
@@ -115,6 +131,41 @@ id = "15144f3aa21c4ea0946cbad725a1f7b9"
 [[kv_namespaces]]
 binding = "EAGLE_SHARES"
 id = "709d991f346346ef93e1c8f15a6164a1"
+
+# Snap Your Backyard: the visitor's photo and the concepts rendered from it.
+#
+# PRIVATE. Do not attach a public r2.dev URL or a custom domain to this
+# bucket. Every image reaches the browser through /api/snap/photo, which
+# checks an HMAC signature and an expiry; a public bucket would make every
+# object guessable-by-listing and hand out other people's houses.
+#
+# Create it once, then deploy:
+#   npx.cmd --yes wrangler r2 bucket create eaglebuilt-snap
+#
+# Then add the retention rule, which is what actually implements "auto-delete
+# unclaimed photos after 30 days". Unclaimed objects are written under
+# unclaimed/ and claiming copies them to claimed/, so one prefix rule does it:
+#   npx.cmd --yes wrangler r2 bucket lifecycle add eaglebuilt-snap \
+#     --name expire-unclaimed --prefix unclaimed/ --expire-days 30
+# Check it with:  npx.cmd --yes wrangler r2 bucket lifecycle list eaglebuilt-snap
+# COMMENTED OUT until the bucket and the namespace below actually exist. Run
+# the commands above, paste the id the kv create prints, then uncomment both
+# blocks and deploy. They are left commented so an unrelated deploy today
+# still succeeds: with no bindings Snap answers "not switched on yet" and
+# nothing else on the site changes, whereas a placeholder namespace id fails
+# the whole deploy — and the site is the thing that must never go dark.
+#[[r2_buckets]]
+#binding = "SNAP_PHOTOS"
+#bucket_name = "eaglebuilt-snap"
+
+# Snap's ledger: the per-day render counters, one record per session, and the
+# cost line for every render. Separate from CHAT_LEADS because it is written
+# on every render rather than on every lead, and because the studio build
+# needs this one and not the others.
+#   npx.cmd --yes wrangler kv namespace create SNAP
+#[[kv_namespaces]]
+#binding = "SNAP"
+#id = "PASTE_THE_SNAP_NAMESPACE_ID"   <- the id the create command prints
 
 # Quarter-hourly. These arrive about one a month, so this is about a lead
 # not sitting unseen for half a day rather than about throughput.
