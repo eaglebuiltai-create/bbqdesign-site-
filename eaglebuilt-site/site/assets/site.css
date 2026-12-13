@@ -233,3 +233,16 @@ footer a:hover{color:var(--txt)}
   .menuWrap{position:static}
   .menuPanel{left:12px;right:12px;top:100%;min-width:0}
 }
+
+/* `hidden` alone does not win here. `.btn` sets display:inline-flex and
+   `.menuPanel a` sets display:block — same specificity as the UA's [hidden]
+   rule but later in the cascade, so a hidden button or menu link stays on
+   screen. This bit once already: the Snap Your Backyard links read hidden:true
+   in JS while sitting visible in the hero.
+
+   Scoped to [data-snap] rather than fixing [hidden] globally. 836 pages share
+   this stylesheet and a number of them already set hidden, some possibly
+   relying on exactly the override described above; a blanket
+   [hidden]{display:none!important} would silently change all of them. Two
+   attributes (0-2-0) beat one class, so no !important is needed. */
+[data-snap][hidden]{display:none}
