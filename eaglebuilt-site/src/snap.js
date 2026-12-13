@@ -230,6 +230,19 @@ export function quotaKey(day, kind, value) {
   return "quota:" + day + ":" + kind + ":" + value;
 }
 
+/**
+ * The CRM source line for a claim. Every Snap lead you have today was made
+ * before the studio existed, so the unbranded form has to keep producing the
+ * exact string it always did — a suffix on EagleBuilt's own leads would split
+ * the history in two and break any saved filter built on it.
+ */
+export function snapSource(brand) {
+  const id = clean(brand && brand.id, 40);
+  return (!id || id === DEFAULT_BRAND.id)
+    ? "Snap Your Backyard"
+    : "Snap Your Backyard (" + id + ")";
+}
+
 function brandFrom(d) {
   const given = d && typeof d === "object" ? d : {};
   return {
@@ -607,7 +620,12 @@ export async function snapClaim(request, env, ctx, limited) {
         headers: { "Content-Type": "application/json", "x-api-key": crmKey },
         body: JSON.stringify({
           email: email, name: name, phone: phone, zip: zip,
-          source: taggedSource("Snap Your Backyard", zip),
+          /* The dealer rides in the source, not only in the summary, because
+             the source is the column the CRM groups and filters on. A lead
+             from the white-label studio reads "Snap Your Backyard (acme-bbq)"
+             and sorts next to its siblings; EagleBuilt's own stays unsuffixed
+             so the existing rows and any saved view do not shift under it. */
+          source: taggedSource(snapSource(rec.brand), zip),
           designSummary: JSON.stringify({
             feature: "Snap Your Backyard",
             style: style,
