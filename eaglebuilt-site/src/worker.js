@@ -71,7 +71,16 @@ import {
 } from "../site/assets/eagle-voice.js";
 
 const FROM = "EagleBuilt AI <info@eaglebuilt.ai>";
-const ALLOWED = ["https://eaglebuilt.ai", "https://www.eaglebuilt.ai"];
+/* studio.eaglebuilt.ai is the white-label designer, which will be renamed
+   Talon. It is a separate, entirely static deployment with no server of its
+   own, so Snap Your Backyard runs there by calling this Worker cross-origin.
+   It is listed here and nowhere else: adding an origin to this array is the
+   whole of granting one, so keep it short and keep it deliberate. */
+const ALLOWED = [
+  "https://eaglebuilt.ai",
+  "https://www.eaglebuilt.ai",
+  "https://studio.eaglebuilt.ai"
+];
 
 /* grok-4.7 reasons before it answers and was timing out past this Worker's 25s
    limit (the widget got 502s). The non-reasoning model answers in a few seconds,
@@ -274,11 +283,15 @@ export default {
       if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
       return cors(await snapCompose(request, env), request, true);
     }
-    /* Not CORS-wrapped and not cross-origin: this is an <img> source, and the
-       signature in the query string is what authorises it. */
+    /* The signature in the query string is what authorises this, not the
+       origin — it is an <img> source and has to load from anywhere the link
+       is opened. It is still CORS-wrapped, because the white-label studio
+       draws the watermark by reading the image back off a canvas, and a
+       cross-origin image with no Access-Control-Allow-Origin taints it. */
     if (url.pathname === "/api/snap/photo") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
       if (request.method !== "GET") return json({ error: "GET only" }, 405);
-      return snapPhoto(env, url);
+      return cors(await snapPhoto(env, url), request, true);
     }
     /* Short share links. Must sit before the asset handler, and the trailing
        slash form is here because mail clients add one. */
@@ -1580,7 +1593,12 @@ function cors(res, request, allowLocal) {
   if (ALLOWED.includes(origin) || local) {
     res.headers.set("Access-Control-Allow-Origin", origin);
     res.headers.set("Access-Control-Allow-Headers", "Content-Type");
-    res.headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    /* GET is here for /api/snap/photo. A plain <img> never preflights, so
+       this line is not what makes the image load — the Allow-Origin above is
+       what lets the page read the pixels back out of a canvas, which is how
+       the Snap watermark is drawn. Without it a studio render is tainted and
+       toDataURL throws. */
+    res.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.headers.set("Vary", "Origin");
   }
   return res;

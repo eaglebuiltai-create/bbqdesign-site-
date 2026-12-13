@@ -322,3 +322,26 @@ test("the defaults are the ones the feature was specified with", () => {
   assert.equal(MAX_UPLOAD_EDGE, 1536);
   assert.equal(DEFAULT_BRAND.watermark, "Concept \u2013 eb.ai");
 });
+
+/* ── the white-label studio ───────────────────────────────────────── */
+
+test("a dealer's lead is identifiable in the CRM source column", async () => {
+  const { snapSource } = await import("./snap.js");
+  assert.equal(snapSource({ id: "acme-bbq" }), "Snap Your Backyard (acme-bbq)");
+});
+
+test("EagleBuilt's own leads keep the exact source string they always had", async () => {
+  /* Every Snap lead so far predates the studio. A suffix here would split the
+     history and break any saved CRM filter built on the old string. */
+  const { snapSource } = await import("./snap.js");
+  for (const brand of [undefined, null, {}, { id: "" }, { id: "eaglebuilt" }]) {
+    assert.equal(snapSource(brand), "Snap Your Backyard", JSON.stringify(brand));
+  }
+});
+
+test("a dealer id cannot inject a newline or run long in the source", async () => {
+  const { snapSource } = await import("./snap.js");
+  assert.equal(snapSource({ id: "a\r\nb" }), "Snap Your Backyard (a b)");
+  const long = snapSource({ id: "x".repeat(500) });
+  assert.ok(long.length < 70, "dealer id must be capped, got " + long.length);
+});
