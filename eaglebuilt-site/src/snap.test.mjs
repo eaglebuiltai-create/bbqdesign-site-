@@ -128,16 +128,35 @@ test("with no KV the tool still works rather than refusing everyone", async () =
 /* ── cost ─────────────────────────────────────────────────────────── */
 
 test("cost is null when the price is unset, never a guessed number", () => {
-  assert.equal(renderCost({}, 3), null);
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "" }, 3), null);
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "nope" }, 3), null);
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0" }, 3), null);
+  assert.equal(renderCost({}, 3, "1K"), null);
+  assert.equal(renderCost({ SNAP_COST_1K_USD: "" }, 3, "1K"), null);
+  assert.equal(renderCost({ SNAP_COST_1K_USD: "nope" }, 3, "1K"), null);
+  assert.equal(renderCost({ SNAP_COST_1K_USD: "0" }, 3, "1K"), null);
+  /* A 2K price set but no 1K price must not silently price previews at the
+     2K rate — each size answers only for itself. */
+  assert.equal(renderCost({ SNAP_COST_2K_USD: "0.101" }, 3, "1K"), null);
 });
 
-test("cost multiplies images actually produced", () => {
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 3), 0.12);
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 2), 0.08);
-  assert.equal(renderCost({ SNAP_COST_PER_IMAGE_USD: "0.04" }, 0), 0);
+test("each render size is priced from its own number", () => {
+  /* Google's published output-image prices for gemini-3.1-flash-image:
+     1K is 1,120 tokens at $60/1M = $0.067, 2K is 1,680 = $0.101. The two
+     passes must not be conflated: a visit is three 1K previews, and only a
+     claim adds three 2K originals. */
+  const env = { SNAP_COST_1K_USD: "0.067", SNAP_COST_2K_USD: "0.101" };
+  assert.equal(renderCost(env, 3, "1K"), 0.201);
+  assert.equal(renderCost(env, 3, "2K"), 0.303);
+  assert.equal(renderCost(env, 1, "1K"), 0.067);
+  assert.equal(renderCost(env, 2, "2K"), 0.202);
+  assert.equal(renderCost(env, 0, "1K"), 0);
+});
+
+test("an unknown size prices as a preview rather than as nothing", () => {
+  /* Defaulting to null would lose the line entirely if a size string ever
+     drifts; defaulting to the cheaper rate keeps the log honest about there
+     having been a cost. */
+  const env = { SNAP_COST_1K_USD: "0.067", SNAP_COST_2K_USD: "0.101" };
+  assert.equal(renderCost(env, 1, undefined), 0.067);
+  assert.equal(renderCost(env, 1, "8K"), 0.067);
 });
 
 /* ── signed photo links ───────────────────────────────────────────── */

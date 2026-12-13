@@ -339,16 +339,27 @@ async function spend(env, deviceId, email, now) {
 /**
  * One line per render, to KV and to the log stream.
  *
- * The per-image price is a var rather than a constant on purpose: model
- * pricing moves, and a number hard-coded here would quietly become a lie in
- * the only report anyone would trust. Unset means the line still records the
- * image count and latency, with cost null — a missing cost is obvious, a
- * wrong one is not.
+ * The price is a var rather than a constant on purpose: model pricing moves,
+ * and a number hard-coded here would quietly become a lie in the only report
+ * anyone would trust. Unset means the line still records the image count and
+ * the latency, with cost null — a missing cost is obvious, a wrong one is not.
  *
- *   npx.cmd --yes wrangler secret put SNAP_COST_PER_IMAGE_USD
+ * It is per SIZE, not one number, because the two passes are priced
+ * differently and conflating them would misreport both. A visit renders three
+ * 1K previews; only a claim adds three 2K originals, which cost half as much
+ * again each. Set both in [vars] in wrangler.toml from Google's published
+ * output-image prices.
+ *
+ * Those prices are for the output image alone. The input side — the
+ * visitor's photo plus the prompt, roughly 1,620 tokens at $0.50/1M — adds
+ * about $0.0008 a call, near enough 1%, and is not counted here. The figure
+ * logged is therefore a slight underestimate rather than a blend nobody can
+ * check against a price list.
  */
-export function renderCost(env, images) {
-  const per = Number(String(env && env.SNAP_COST_PER_IMAGE_USD || "").trim());
+export function renderCost(env, images, size) {
+  const vars = { "1K": "SNAP_COST_1K_USD", "2K": "SNAP_COST_2K_USD" };
+  const name = vars[size] || vars["1K"];
+  const per = Number(String((env && env[name]) || "").trim());
   if (!isFinite(per) || per <= 0) return null;
   return Math.round(per * images * 1e6) / 1e6;
 }
@@ -516,7 +527,7 @@ export async function snapRender(request, env, ctx, limited) {
     logCost(env, {
       session: session, kind: "render", model: clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT,
       size: "1K", requested: VARIATIONS, produced: ok, style: styleKey,
-      brand: brand.id, usd: renderCost(env, ok), ms: Date.now() - started
+      brand: brand.id, usd: renderCost(env, ok, "1K"), ms: Date.now() - started
     }),
     env.SNAP ? env.SNAP.put("session:" + session, JSON.stringify({
       session: session, style: styleKey, description: description, brand: brand,
@@ -682,7 +693,7 @@ async function highRes(env, ctx, rec, session) {
     await logCost(env, {
       session: session, kind: "highres", size: "2K",
       requested: VARIATIONS, produced: made,
-      usd: renderCost(env, made), ms: Date.now() - started
+      usd: renderCost(env, made, "2K"), ms: Date.now() - started
     });
   } catch (err) {
     console.log("snap: high-res failed " + (err && err.message));
