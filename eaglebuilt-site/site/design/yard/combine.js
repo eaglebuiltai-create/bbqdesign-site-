@@ -245,26 +245,49 @@ export function overlaps(a, b) {
  * overlap was measured twice and charged for twice.
  */
 export function groupItems(items, ringOf, same) {
-  const n = items.length;
-  const parent = [...Array(n).keys()];
-  const find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
-  const join = (i, j) => { const a = find(i), b = find(j); if (a !== b) parent[a] = b; };
   const rings = items.map(ringOf);
+  const addIx = [], cutIx = [];
+  items.forEach((it, i) => (it.op === "cut" ? cutIx : addIx).push(i));
 
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const cut = items[i].op === "cut" || items[j].op === "cut";
-      if (!cut && !same(items[i], items[j])) continue;
-      if (overlaps(rings[i], rings[j])) join(i, j);
+  /* ONLY SLABS ARE JOINED TO EACH OTHER. Letting a cut-out join whatever it
+     touched, and then relying on the same union-find as the slabs, made it a
+     bridge: one cut-out laid across a concrete patio and a paver patio put
+     all three in one group, and the group is quoted on a single material --
+     so the pavers came out as stamped concrete and lost their own line.
+     Slabs decide amongst themselves whether they are one pour; cut-outs are
+     attached afterwards and join nothing together. */
+  const parent = new Map(addIx.map(i => [i, i]));
+  const find = i => {
+    let r = i;
+    while (parent.get(r) !== r) r = parent.get(r);
+    while (parent.get(i) !== r) { const nx = parent.get(i); parent.set(i, r); i = nx; }
+    return r;
+  };
+  for (let a = 0; a < addIx.length; a++) {
+    for (let b = a + 1; b < addIx.length; b++) {
+      const i = addIx[a], j = addIx[b];
+      if (!same(items[i], items[j])) continue;
+      if (!overlaps(rings[i], rings[j])) continue;
+      const ri = find(i), rj = find(j);
+      if (ri !== rj) parent.set(ri, rj);
     }
   }
-  const out = new Map();
-  for (let i = 0; i < n; i++) {
+  const byRoot = new Map();
+  for (const i of addIx) {
     const r = find(i);
-    if (!out.has(r)) out.set(r, []);
-    out.get(r).push(i);
+    if (!byRoot.has(r)) byRoot.set(r, []);
+    byRoot.get(r).push(i);
   }
-  /* A cut-out that bit into nothing is not a group of its own -- it is a
-     mistake on the drawing, and it should not become a quote line. */
-  return [...out.values()].filter(g => g.some(i => items[i].op !== "cut"));
+  const out = [...byRoot.values()];
+
+  /* A cut-out belongs to every group it bites, and takes ground from each.
+     One laid across two separate patios really does cut both. A cut-out that
+     bit nothing joins no group at all -- it is a mistake on the drawing, and
+     it should not become a quote line. */
+  for (const c of cutIx) {
+    for (const g of out) {
+      if (g.some(i => overlaps(rings[c], rings[i]))) g.push(c);
+    }
+  }
+  return out;
 }

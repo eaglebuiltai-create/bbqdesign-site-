@@ -856,6 +856,10 @@ function drawConcrete(it, box){
   g2.fillRect(X(bx.x), Y(bx.y), bx.w*view.s, bx.d*view.s);
   if (fin.stamped){
     const cells = stampCells(it.stamp || "ashlar", bx, {});
+    /* The same guard the pavers have. A cobble mat is a 5in sett whatever the
+       zoom, so a big enough slab asks for more of them than there are pixels
+       to put them in; past this the flat fill stands in. */
+    if (cells.length > 20000) { g2.restore(); return; }
     g2.lineWidth = Math.max(0.5, 0.5*view.s);
     g2.strokeStyle = col.release;
     for (const c of cells){
@@ -878,9 +882,20 @@ function drawConcrete(it, box){
     }
   } else if (fin.k === "salt" || fin.k === "aggregate") {
     /* Salt leaves pits; seeded aggregate shows stone. Same scatter, different
-       size and count -- and deterministic, so it does not crawl on redraw. */
+       size and count -- and deterministic, so it does not crawl on redraw.
+     
+       HOW CLOSE TOGETHER IS A QUESTION ABOUT THE SCREEN, NOT THE YARD. A
+       stone every 2.2in across whatever the slab happened to be took 621ms a
+       frame on a 3,232 sq ft patio -- on a desktop, on a site whose visitors
+       are mostly holding phones -- because draw() runs on every pan, zoom and
+       panel change. Past roughly a pixel apart the stones stop being
+       separable anyway, so the spacing opens up to hold the count near the
+       cap and the texture reads the same at any zoom. */
     const big = fin.k === "aggregate";
-    const stepS = big ? 2.2 : 3.2;
+    const CAP = 9000;
+    const areaPx = Math.max(1, (bx.w * view.s) * (bx.d * view.s));
+    const roomy = Math.sqrt(areaPx / CAP) / Math.max(view.s, 1e-6);
+    const stepS = Math.max(big ? 2.2 : 3.2, roomy);
     g2.fillStyle = shade(col.body, big ? -0.18 : -0.12);
     for (let y = bx.y; y < bx.y + bx.d; y += stepS){
       for (let x = bx.x; x < bx.x + bx.w; x += stepS){
@@ -1117,7 +1132,16 @@ const samePour = (a, b) => a.mat === b.mat;
    something about them differs. Rectangles flatten to four corners, so the
    usual yard is cheap; it is a yard of circles and bowed edges on a phone
    that this is here for. */
-let groupCache = { sig: null, out: null };
+/* WHAT IS CACHED IS THE GROUPING, NOT THE SHAPES. Holding the item objects
+   here went stale the moment undo ran: restore() rebuilds S.items from JSON,
+   so every object is new, and the signature only covers geometry -- undo a
+   border, a saw grid or a second colour and the shapes are identical, the
+   signature matches, and the cache hands back the items from BEFORE the
+   undo. The panel read the live item and showed the change gone while the
+   quote went on charging for it: $1,260 of border course that had been
+   undone. Only which items group together is kept; the items themselves are
+   looked up fresh every call. */
+let groupCache = { sig: null, idx: null };
 function patioGroups(){
   const pts = S.items.filter(it => it.type === "patio");
   let sig = "";
@@ -1126,10 +1150,10 @@ function patioGroups(){
            it.mat + "," + (it.op || "") + "," + (it.r || "") + "," +
            (it.cv || "") + "," + (it.arc || "") + "," + (it.shape || "") + ";";
   }
-  if (groupCache.sig === sig) return groupCache.out;
-  const out = groupItems(pts, ringOf, samePour).map(ix => ix.map(i => pts[i]));
-  groupCache = { sig, out };
-  return out;
+  if (groupCache.sig !== sig){
+    groupCache = { sig, idx: groupItems(pts, ringOf, samePour) };
+  }
+  return groupCache.idx.map(ix => ix.map(i => pts[i]));
 }
 /* The shape a group is quoted on: its biggest slab. Biggest rather than
    first, so dragging a small patch onto a big patio does not repave the
@@ -1246,7 +1270,8 @@ function borderCost(){
   /* A border follows the finished edge, so it is measured round the merged
      shape -- not round each rectangle, which would have charged for edges
      buried in the middle of the slab. */
-  const withB = patioGroups().filter(g => (leadOf(g).border || 0) > 0);
+  const withB = patioGroups().filter(g => (leadOf(g).border || 0) > 0
+    && groupPerimFt(g) > 0);
   if (!withB.length) return null;
   const lf = withB.reduce((a, g) => a + groupPerimFt(g), 0);
   const widths = [...new Set(withB.map(g => leadOf(g).border))].sort((a,b) => a-b);
@@ -1254,8 +1279,13 @@ function borderCost(){
            width: widths.length === 1 ? widths[0] : null };
 }
 function placementCost(){
+  /* Ground that is not there is not poured. A slab wholly removed by a
+     cut-out drops out of the quote in priceGroup, and has to drop out here
+     too -- it was still counting as an area, so the truck floor of
+     Math.max(1, ...) billed $600 to place 0.0 yards. */
   const conc = patioGroups().filter(g =>
-    (SURFACES.find(s => s.k === leadOf(g).mat) || {}).kind === "concrete");
+    (SURFACES.find(s => s.k === leadOf(g).mat) || {}).kind === "concrete"
+    && groupSqft(g) > 0);
   if (!conc.length) return null;
   const totalSqft = conc.reduce((a,g) => a + groupSqft(g), 0);
   const yards = totalSqft * (4/12) / 27;

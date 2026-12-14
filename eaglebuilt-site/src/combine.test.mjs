@@ -255,3 +255,50 @@ describe("the boundary is what both numbers are read from", () => {
     near(regionArea([cut(box(0, 0, 10, 10))]), 0, 1e-9, "a cut with nothing to cut");
   });
 });
+
+describe("a cut-out joins groups to itself, never to each other", () => {
+  const ringOf = it => box(it.x, it.y, it.w, it.d);
+  const same = (a, b) => a.mat === b.mat;
+  const mk = (x, y, w, d, mat, op) => ({ x, y, w, d, mat: mat || "stamped", op: op || "add" });
+
+  test("a cut across two surfaces does not make them one pour", () => {
+    /* The bug this exists for: the cut-out was joined to whatever it touched
+       by the same union-find as the slabs, so it bridged them. The paver
+       patio was then quoted as stamped concrete and lost its own line. */
+    const items = [mk(0, 0, 100, 100, "stamped"), mk(200, 0, 100, 100, "standard"),
+                   mk(90, 40, 120, 20, undefined, "cut")];
+    const g = groupItems(items, ringOf, same);
+    assert.equal(g.length, 2, "concrete and pavers stay two jobs");
+    for (const grp of g) {
+      assert.equal(grp.filter(i => items[i].op !== "cut").length, 1, "one slab each");
+      assert.ok(grp.includes(2), "and both are bitten by the cut");
+    }
+  });
+
+  test("a cut across two separate slabs of the SAME surface still joins nothing", () => {
+    /* Same surface, but far enough apart to be two pours. A cut-out touching
+       both does not weld them into one. */
+    const items = [mk(0, 0, 100, 100), mk(200, 0, 100, 100),
+                   mk(90, 40, 120, 20, undefined, "cut")];
+    const g = groupItems(items, ringOf, same);
+    assert.equal(g.length, 2, "still two pours");
+  });
+
+  test("a cut takes ground from every slab it bites", () => {
+    const items = [mk(0, 0, 100, 100), mk(200, 0, 100, 100),
+                   mk(90, 40, 120, 20, undefined, "cut")];
+    const g = groupItems(items, ringOf, same);
+    const areas = g.map(grp => regionArea(grp.map(i => ({
+      pts: ringOf(items[i]), op: items[i].op
+    }))));
+    /* 10 x 20 off the first, 10 x 20 off the second. */
+    for (const a of areas) near(a, 10000 - 200, 1e-6, "each slab loses its own bite");
+  });
+
+  test("two slabs of one surface that overlap are still one group", () => {
+    const items = [mk(0, 0, 100, 60), mk(0, 0, 60, 100), mk(10, 10, 20, 20, undefined, "cut")];
+    const g = groupItems(items, ringOf, same);
+    assert.equal(g.length, 1);
+    assert.equal(g[0].length, 3, "both slabs and the cut");
+  });
+});
