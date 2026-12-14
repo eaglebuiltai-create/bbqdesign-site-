@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   UNITS, BLENDS, PATTERNS, unitOf, blendOf, patternOf,
-  patternsFor, isRatio2, layUnits, takeoff
+  patternsFor, isRatio2, layUnits, takeoff, resolveBlend, CUSTOM_BLEND
 } from "../site/design/yard/paver-patterns.js";
 
 const BOX = { x: 0, y: 0, w: 240, d: 240 };
@@ -226,5 +226,41 @@ describe("the takeoff counts real pavers", () => {
     const t = takeoff("nonsense", "nonsense", 100);
     assert.ok(t.net > 0);
     assert.equal(t.unit, UNITS[0].n);
+  });
+});
+
+describe("a blend can be mixed on the spot", () => {
+  test("two or three good colours are used as given", () => {
+    assert.deepEqual(resolveBlend(CUSTOM_BLEND, ["#AA1122", "#223344"]),
+      ["#AA1122", "#223344"]);
+    assert.deepEqual(resolveBlend(CUSTOM_BLEND, ["#AA1122", "#223344", "#556677"]),
+      ["#AA1122", "#223344", "#556677"]);
+  });
+
+  test("a fourth colour is dropped, because a blend is two or three", () => {
+    assert.equal(resolveBlend(CUSTOM_BLEND,
+      ["#111111", "#222222", "#333333", "#444444"]).length, 3);
+  });
+
+  test("one colour is not a blend, so it falls back to a real one", () => {
+    const r = resolveBlend(CUSTOM_BLEND, ["#AA1122"]);
+    assert.ok(r.length >= 2, "never fewer than two");
+    assert.deepEqual(r, blendOf("tanchar").c);
+  });
+
+  test("junk is ignored rather than drawn", () => {
+    assert.deepEqual(resolveBlend(CUSTOM_BLEND, ["red", "", null, "#GGGGGG"]),
+      blendOf("tanchar").c);
+    assert.deepEqual(resolveBlend(CUSTOM_BLEND, ["#AA1122", "nope", "#223344"]),
+      ["#AA1122", "#223344"], "the good ones survive");
+  });
+
+  test("a named blend ignores whatever custom colours are lying about", () => {
+    assert.deepEqual(resolveBlend("sierra", ["#000000", "#FFFFFF"]), blendOf("sierra").c);
+  });
+
+  test("no custom colours at all still draws something", () => {
+    assert.ok(resolveBlend(CUSTOM_BLEND, undefined).length >= 2);
+    assert.ok(resolveBlend(CUSTOM_BLEND, []).length >= 2);
   });
 });

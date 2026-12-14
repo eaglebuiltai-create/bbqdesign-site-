@@ -46,6 +46,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 /* Without this the browser claims every drag on the canvas for its own scroll
    and pinch, so two fingers move the page rather than the yard. */
 #c{touch-action:none}
+.swatches{display:flex;gap:6px;align-items:center;margin-top:6px}
+.swatches input[type=color]{width:38px;height:30px;padding:0;border:1px solid var(--line2);
+  border-radius:7px;background:#070c15;cursor:pointer}
+.swatches select{width:auto;flex:1}
 .viewctl{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:6}
 .viewctl button{background:rgba(12,17,28,.94);border:1px solid var(--line2);color:var(--muted);
   border-radius:9px;width:34px;height:34px;font-size:15px;cursor:pointer;font-family:inherit;
@@ -307,6 +311,16 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
         <div class="row2" id="fldBlend">
           <div class="field"><label>Colour blend</label>
             <select id="selBlend"></select></div>
+          <div class="field" style="grid-column:1/-1"><label>Mixed colours</label>
+            <div class="swatches" id="customMix" style="display:none">
+              <select id="mixCount">
+                <option value="2">2 colours</option>
+                <option value="3">3 colours</option>
+              </select>
+              <input type="color" id="mix0" aria-label="First colour">
+              <input type="color" id="mix1" aria-label="Second colour">
+              <input type="color" id="mix2" aria-label="Third colour">
+            </div></div>
           <div class="field"><label>Rotation</label>
             <select id="selRot">
               <option value="0">0&deg;</option>
@@ -395,7 +409,8 @@ import {
   hitShape, edgeLength, edgeMid, edgePoints
 } from "./yard-geometry.js";
 import {
-  UNITS, BLENDS, unitOf, blendOf, patternOf, patternsFor, layUnits, takeoff
+  UNITS, BLENDS, unitOf, blendOf, patternOf, patternsFor, layUnits, takeoff,
+  resolveBlend, CUSTOM_BLEND
 } from "./paver-patterns.js";
 
 const RATE = {
@@ -434,10 +449,10 @@ const SURFACES = [
      running, stack      axis-aligned, cuts only at the perimeter
      herringbone 90, 45  a layout line struck, and far more edge cutting
      ashlar              mixed sizes, every course decided on the ground
-   BASKET WEAVE IS THE ARGUABLE ONE. It is laid axis-aligned like a running
-   bond, which says bucket 0, but it needs the same care setting out as a
-   herringbone, which says bucket 2. It sits in 2 here, and on a 500 sq ft
-   patio that choice is worth $1,000 -- worth John settling. */
+   Basket weave was the arguable one: laid axis-aligned like a running bond,
+   which argues for bucket 0, but needing the same setting out as a
+   herringbone, which argues for 2. John settled it at 2 on 2026-12-14 --
+   the layout care is the cost, not the cutting. */
 const BOND_RATE = {
   running: "running", stack: "running",
   herring90: "herringbone", herring45: "herringbone",
@@ -726,7 +741,7 @@ function drawPavers(it){
      thousand pavers between pointermove events makes the drag stutter, and a
      pattern nobody can see mid-drag is worth less than a drag that moves. */
   if (drag) return;
-  const cols = blendOf(it.blend).c;
+  const cols = resolveBlend(it.blend, it.custom);
   const units = layUnits(it.pattern || "running", it.unit || "holland48",
                          { x:it.x, y:it.y, w:it.w, d:it.d }, { rotation: it.rot || 0 });
   if (units.length > PAVER_CAP) return;
@@ -1312,8 +1327,21 @@ function syncSel(){
       bonds.map(b => `<option value="${b.k}">${b.n}</option>`).join("");
     document.getElementById("selPattern").value = it.pattern;
     document.getElementById("selBlend").innerHTML =
-      BLENDS.map(b => `<option value="${b.k}">${b.n}</option>`).join("");
+      BLENDS.map(b => `<option value="${b.k}">${b.n}</option>`).join("")
+      + `<option value="${CUSTOM_BLEND}">Mix my own…</option>`;
     document.getElementById("selBlend").value = it.blend;
+    const mixing = it.blend === CUSTOM_BLEND;
+    document.getElementById("customMix").style.display = mixing ? "" : "none";
+    if (mixing){
+      if (!it.custom) it.custom = blendOf("tanchar").c.slice(0, 2);
+      const n = it.custom.length >= 3 ? 3 : 2;
+      document.getElementById("mixCount").value = String(n);
+      for (let i = 0; i < 3; i++){
+        const el = document.getElementById("mix" + i);
+        el.style.display = i < n ? "" : "none";
+        el.value = it.custom[i] || "#9A8C7B";
+      }
+    }
     document.getElementById("selRot").value = String(it.rot || 0);
   }
   /* Concrete only — you do not acid stain a paver. */
@@ -1405,7 +1433,25 @@ document.getElementById("selUnit").onchange = e => {
 };
 document.getElementById("selBlend").onchange = e => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;
-  it.blend = e.target.value; draw();
+  /* syncSel, not just draw: picking "mix my own" has to bring out the colour
+     pickers, and only the panel sync knows how to do that. */
+  it.blend = e.target.value; syncSel(); draw();
+};
+/* The pickers write straight through to the item, so the patio recolours
+   under the finger rather than after it lifts. */
+["mix0", "mix1", "mix2"].forEach((id, i) => {
+  document.getElementById(id).oninput = e => {
+    const it = S.items.find(x => x.id === S.sel); if (!it) return;
+    if (!it.custom) it.custom = [];
+    it.custom[i] = e.target.value; draw();
+  };
+});
+document.getElementById("mixCount").onchange = e => {
+  const it = S.items.find(x => x.id === S.sel); if (!it) return;
+  const n = Number(e.target.value);
+  it.custom = (it.custom || []).slice(0, n);
+  while (it.custom.length < n) it.custom.push("#9A8C7B");
+  syncSel(); draw();
 };
 document.getElementById("selRot").onchange = e => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;

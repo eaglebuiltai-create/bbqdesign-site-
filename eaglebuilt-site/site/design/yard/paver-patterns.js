@@ -57,6 +57,25 @@ export const PATTERNS = [
   { k: "ashlar",      n: "Random 3-piece ashlar",    waste: 0.10, kit: true }
 ];
 
+/* A blend mixed on the spot. Suppliers will blend to order, and the colour
+   somebody picks off their own house is worth more than the nearest name in
+   a catalogue. */
+export const CUSTOM_BLEND = "custom";
+
+/**
+ * The colours a field should draw from.
+ *
+ * Falls back rather than throws, and never returns fewer than two: a blend of
+ * one colour is not a blend, and a field of one colour laid as a blend is the
+ * mistake the pattern exists to avoid.
+ */
+export function resolveBlend(blendKey, custom) {
+  if (blendKey !== CUSTOM_BLEND) return blendOf(blendKey).c;
+  const ok = (custom || []).filter(c => /^#[0-9A-Fa-f]{6}$/.test(String(c || "")));
+  if (ok.length >= 2) return ok.slice(0, 3);
+  return blendOf("tanchar").c;
+}
+
 export const unitOf = k => UNITS.find(u => u.k === k) || UNITS[0];
 export const blendOf = k => BLENDS.find(b => b.k === k) || BLENDS[0];
 export const patternOf = k => PATTERNS.find(p => p.k === k) || PATTERNS[0];
