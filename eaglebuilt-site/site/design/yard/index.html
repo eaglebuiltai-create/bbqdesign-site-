@@ -320,6 +320,15 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
           <div class="field"><label>Width</label><input type="text" id="selW" spellcheck="false"></div>
           <div class="field"><label>Depth</label><input type="text" id="selD" spellcheck="false"></div>
         </div>
+        <div class="field" id="fldBorder">
+          <label>Border course &mdash; <b id="borderV">none</b></label>
+          <select id="selBorder">
+            <option value="0">None</option>
+            <option value="6">6 in</option>
+            <option value="12">12 in</option>
+            <option value="18">18 in</option>
+            <option value="24">24 in</option>
+          </select></div>
         <div id="fldEdge" style="display:none">
           <div class="field"><label>Selected edge &mdash; <b id="edgeName">top</b></label></div>
           <div class="row2">
@@ -389,7 +398,15 @@ const RATE = {
   paverPattern: { running:0, herringbone:2, custom:3 },
   access:   { machine:0, hand:2 },
   placeFirst: 600, placeExtra: 300, yardsPerTruck: 9,
-  firepitMin: 3250, firepitLf: 150
+  firepitMin: 3250, firepitLf: 150,
+  /* PLACEHOLDER -- John to confirm this one. Every other number in this table
+     came off a real job; this one did not, so it is the only figure here that
+     has not been proven against an invoice.
+     A border is not extra material: the square footage underneath is already
+     in the field rate. What it costs is the extra labour -- a cut on both ends
+     of every unit in the course, and the screeding around it. $10 a foot is
+     the middle of the trade range, not an EagleBuilt number. */
+  borderLf: 10
 };
 const SURFACES = [
   { k:"broom",     n:"Broom concrete, 1 colour",   kind:"concrete" },
@@ -548,6 +565,24 @@ function draw(){
     g.fillStyle = FILL[it.mat || it.type] || "#6E7681";
     g.globalAlpha = .92;
     shapePath(it); g.fill();
+    /* The band sits INSIDE the outline, which is where a soldier course
+       actually goes. Stroking at twice the width and clipping to the shape
+       throws away the outer half, so the inner half is exactly the band --
+       and it follows every bow and arc for free, because it is the same path
+       everything else is drawn from. */
+    if (it.border > 0){
+      g.save();
+      shapePath(it); g.clip();
+      shapePath(it);
+      /* A border course is contrasting by definition -- that is the whole
+         point of laying one -- so it has to read as a different material at a
+         glance, not as a slightly lighter edge. At 30% it was there in the
+         pixels and invisible on the screen. */
+      g.strokeStyle = "rgba(240,244,250,.62)";
+      g.lineWidth = it.border * 2 * view.s;
+      g.stroke();
+      g.restore();
+    }
     g.globalAlpha = 1;
     g.strokeStyle = sel ? "#2E9BFF" : "rgba(255,255,255,.22)";
     g.lineWidth = sel ? 2.5 : 1;
@@ -815,6 +850,17 @@ function priceItem(it){
    the same day shares one truck run and one pump, so it is computed once across
    all of them — not per area. A two-colour area needs its own second pour, and
    that one does cost again. */
+/* Every border on the plan, as one line. A soldier course is priced by the
+   foot because that is what it costs: the area it covers is already paid for
+   in the field rate, and billing it again would charge twice for one slab. */
+function borderCost(){
+  const withB = S.items.filter(it => it.type === "patio" && (it.border || 0) > 0);
+  if (!withB.length) return null;
+  const lf = withB.reduce((a, it) => a + perimFtOf(it), 0);
+  const widths = [...new Set(withB.map(it => it.border))].sort((a,b) => a-b);
+  return { v: lf * RATE.borderLf, lf, areas: withB.length,
+           width: widths.length === 1 ? widths[0] : null };
+}
 function placementCost(){
   const conc = S.items.filter(it => it.type === "patio" &&
     (SURFACES.find(s => s.k === it.mat) || {}).kind === "concrete");
@@ -836,6 +882,13 @@ function renderQuote(){
     lines.push(`<div class="ql"><span>${p.label}<i>${p.detail}</i></span><b>${money(p.v)}</b></div>`);
     total += p.v;
   });
+  const bd = borderCost();
+  if (bd){
+    lines.push(`<div class="ql"><span>Border course
+      <i>${bd.lf.toFixed(1)} lf${bd.width ? " · " + bd.width + " in wide" : ""}${bd.areas > 1 ? " · " + bd.areas + " areas" : ""} @ ${money(RATE.borderLf)}/lf</i></span>
+      <b>${money(bd.v)}</b></div>`);
+    total += bd.v;
+  }
   const pl = placementCost();
   if (pl){
     lines.push(`<div class="ql"><span>Concrete placement
@@ -1191,6 +1244,11 @@ function syncSel(){
   document.getElementById("selW").value = ftin(it.w);
   document.getElementById("selD").value = ftin(it.d);
 
+  document.getElementById("fldBorder").style.display = isPatio ? "" : "none";
+  document.getElementById("selBorder").value = String(it.border || 0);
+  document.getElementById("borderV").textContent = it.border
+    ? it.border + " in · " + perimFtOf(it).toFixed(1) + " lf" : "none";
+
   const eBox = document.getElementById("fldEdge");
   const e = S.selEdge;
   if (e === null || !curvable(it)){ eBox.style.display = "none"; }
@@ -1202,6 +1260,11 @@ function syncSel(){
     document.getElementById("edgeArc").value = a ? (a < 0 ? "-" : "") + ftin(Math.abs(a)) : "";
   }
 }
+document.getElementById("selBorder").onchange = ev => {
+  const it = S.items.find(i => i.id === S.sel); if (!it) return;
+  it.border = Number(ev.target.value) || 0;
+  syncSel(); renderQuote(); draw();
+};
 document.getElementById("edgeLen").onchange = ev => {
   const it = S.items.find(i => i.id === S.sel); if (!it || S.selEdge === null) return;
   const v = parseLen(ev.target.value); if (v == null) return syncSel();
