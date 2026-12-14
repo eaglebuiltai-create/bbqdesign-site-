@@ -437,8 +437,11 @@ const RATE = {
   concrete: { broom:15, stamped:18, stamped2:20 },
   /* Decorative adders on the concrete rate (John, 2026-09-06/07). The stain rate
      carries the sealer — acid stain has to be sealed, so it is neither optional
-     nor billed apart. Salt finish is standard pricing and adds nothing. */
-  finish: { stain:5, seed:3 },
+     nor billed apart.
+     extraPass is the steel trowel and the salt finish, $2/sq ft over broom
+     (John, 2026-12-14). This REPLACES the earlier "salt adds nothing" rule
+     from 2026-09-06/07 — do not put that back from the old note. */
+  finish: { stain:5, seed:3, extraPass:2 },
   /* Saw cut is per LINEAR foot of cut, not per square foot. Billing it by area
      over-charged it about threefold: a 20 x 30 patio on a 5 ft grid is 190 lf of
      cut, not 600 sq ft. */
@@ -1223,7 +1226,11 @@ function priceGroup(grp){
     /* Exposed aggregate IS the hand-seeded finish, so it carries that add
        whether or not the button is also on -- and only once. */
     const seeded = it.seed || !!finishOf(it.mat).seeded;
-    const add = (it.stain ? RATE.finish.stain : 0) + (seeded ? RATE.finish.seed : 0);
+    /* A steel trowel is more passes and a salt finish is a broadcast and a
+       wash, so both sit over broom rather than on it. */
+    const extra = !!finishOf(it.mat).extraPass;
+    const add = (it.stain ? RATE.finish.stain : 0) + (seeded ? RATE.finish.seed : 0)
+              + (extra ? RATE.finish.extraPass : 0);
     const rate = RATE.concrete[concreteRateKey(it)] + add;
     const base = Math.max(RATE.concreteMin, a * rate);
     /* NOTE: no placement here. Placement is a mobilisation cost for the whole

@@ -180,3 +180,31 @@ describe("every finish is priced off a rate that already exists", () => {
     for (const c of CONCRETE_COLOURS) assert.match(c.c, /^#[0-9A-Fa-f]{6}$/);
   });
 });
+
+describe("the extra pass on a trowel and a salt finish", () => {
+  /* $2/sq ft over broom, John 2026-12-14. This REVERSED his earlier ruling
+     that salt was standard pricing and added nothing (2026-09-06/07), so the
+     flag is pinned here: if it ever silently goes false again, that is the
+     old rule creeping back, not a refactor. */
+  test("trowel and salt carry it, nothing else does", () => {
+    assert.equal(finishOf("trowel").extraPass, true);
+    assert.equal(finishOf("salt").extraPass, true);
+    for (const k of ["broom", "aggregate", "stamped"]) {
+      assert.ok(!finishOf(k).extraPass, k + " is not an extra pass");
+    }
+  });
+
+  test("they still price off the broom bucket, not a bucket of their own", () => {
+    /* The adder sits on top of broom. If either ever grew its own rate key,
+       the quote would stop tracking a change to the broom rate. */
+    assert.equal(finishOf("trowel").rate, "broom");
+    assert.equal(finishOf("salt").rate, "broom");
+  });
+
+  test("a trowel finish is not marked stamped or seeded", () => {
+    for (const k of ["trowel", "salt"]) {
+      assert.ok(!finishOf(k).stamped, k + " carries no stamp mat");
+      assert.ok(!finishOf(k).seeded, k + " is not hand seeded");
+    }
+  });
+});

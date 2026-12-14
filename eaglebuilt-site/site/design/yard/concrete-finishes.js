@@ -25,14 +25,17 @@
      aggregate            the existing hand-seed add, because that is what a
                           seeded finish is
      stamped              John's stamped rate, 1 or 2 colour
-   TROWEL AND SALT ARE THE ARGUABLE ONES. Both are priced as broom here. A
-   steel trowel is more passes and a salt finish is a broadcast and a wash,
-   so each may deserve a little over broom -- John's call, and until he makes
-   it neither is marked up. */
+   TROWEL AND SALT CARRY AN EXTRA PASS, at $2/sq ft over broom (John,
+   2026-12-14). A steel trowel is more passes and a salt finish is a
+   broadcast and a wash, so neither is the same labour as a broom slab.
+   THIS REVERSES AN EARLIER RULING. The note on RATE.finish said "Salt
+   finish is standard pricing and adds nothing" (John, 2026-09-06/07); he
+   changed it on 2026-12-14 and priced the trowel the same way. Kept here
+   so the September note is not re-applied by someone reading it alone. */
 export const FINISHES = [
   { k: "broom",     n: "Broom",                 rate: "broom" },
-  { k: "trowel",    n: "Smooth / steel trowel", rate: "broom" },
-  { k: "salt",      n: "Salt finish",           rate: "broom" },
+  { k: "trowel",    n: "Smooth / steel trowel", rate: "broom", extraPass: true },
+  { k: "salt",      n: "Salt finish",           rate: "broom", extraPass: true },
   { k: "aggregate", n: "Exposed aggregate",     rate: "broom", seeded: true },
   { k: "stamped",   n: "Stamped",               rate: "stamped", stamped: true }
 ];
