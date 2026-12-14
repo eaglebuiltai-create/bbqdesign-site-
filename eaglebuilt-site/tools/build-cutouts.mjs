@@ -733,10 +733,14 @@ ${footer([r.b.name])}
   const words = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
   const nb = Object.keys(BRANDS).length;
   let h = fs.readFileSync(f, "utf8");
-  h = h.replace(/<!--cutout-count-->[\s\S]*?<!--\/cutout-count-->/, `<!--cutout-count-->${RECS.length} models across ${words[nb] || nb} manufacturers<!--/cutout-count-->`);
-  /* The meta description cannot hold a marker; keep its count in step by pattern. */
-  h = h.replace(/real cutout sizes for \d+ built-in models/, `real cutout sizes for ${RECS.length} built-in models`);
-  h = h.replace(/real manufacturer cutouts for \d+ built-in (components|models)/g, `real manufacturer cutouts for ${RECS.length} built-in models`);
+  /* /g: the hero lede carries this marker as well as the brand section. */
+  h = h.replace(/<!--cutout-count-->[\s\S]*?<!--\/cutout-count-->/g, `<!--cutout-count-->${RECS.length} models across ${words[nb] || nb} manufacturers<!--/cutout-count-->`);
+  /* The <title> and the meta tags cannot hold a marker, so their counts are
+     kept in step by pattern instead. Both phrasings are deliberate and must
+     stay matchable: say "<n> built-in models" and "<n> Models by Brand"
+     anywhere in the head and they maintain themselves. */
+  h = h.replace(/\b\d+ built-in models\b/g, `${RECS.length} built-in models`);
+  h = h.replace(/\b\d+ Models by Brand\b/g, `${RECS.length} Models by Brand`);
   /* Per-card model counts. The marker names the brand slugs; the data says
      how many. They were hand-written once and then drifted badly -- the card
      over the Summerset link claimed 32 models against 112 real pages -- so
