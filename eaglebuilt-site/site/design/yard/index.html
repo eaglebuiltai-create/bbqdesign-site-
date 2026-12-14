@@ -322,7 +322,7 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
   </main>
 </div>
 
-<script>
+<script type="module">
 /* ==========================================================================
    EAGLEBUILT AI — BACKYARD PLANNER (preview)
    A scaled property canvas you can put real areas on. Four ways in, because
@@ -337,6 +337,11 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
      fire pit              max($3,250, perimeter_ft x $150)
    Everything is a BUDGET PROPOSAL. Never call it a firm price.
    ========================================================================== */
+import {
+  NORMAL, EDGE_DIR, corners, radii, edgeEnds, arcCentre, arcLen,
+  outline, polyArea, polyPerim, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS
+} from "./yard-geometry.js";
+
 const RATE = {
   concreteMin: 2500, paverMin: 2500,
   concrete: { broom:15, stamped:18, stamped2:20 },
@@ -439,24 +444,13 @@ function draw(){
 
   S.items.forEach(it => {
     const sel = it.id === S.sel;
-    const round = it.type === "firepit" && it.shape === "round";
     g.fillStyle = FILL[it.mat || it.type] || "#6E7681";
     g.globalAlpha = .92;
-    if (round){
-      g.beginPath();
-      g.ellipse(X(it.x + it.w/2), Y(it.y + it.d/2),
-                it.w/2*view.s, it.d/2*view.s, 0, 0, 7);
-      g.fill();
-    } else { shapePath(it); g.fill(); }
+    shapePath(it); g.fill();
     g.globalAlpha = 1;
     g.strokeStyle = sel ? "#2E9BFF" : "rgba(255,255,255,.22)";
     g.lineWidth = sel ? 2.5 : 1;
-    if (round){
-      g.beginPath();
-      g.ellipse(X(it.x + it.w/2), Y(it.y + it.d/2),
-                it.w/2*view.s, it.d/2*view.s, 0, 0, 7);
-      g.stroke();
-    } else { shapePath(it); g.stroke(); }
+    shapePath(it); g.stroke();
     if (curvable(it)) drawRadii(it);
     if (sel && curvable(it)) drawHandles(it);
 
@@ -515,105 +509,12 @@ function label(it){
    Area, perimeter, the canvas path and the hit test all read the SAME flattened
    outline, so a curve can never price differently from how it looks. */
 
-const NORMAL   = [[0,-1],[1,0],[0,1],[-1,0]];   // outward, per edge
-const EDGE_DIR = [[1,0],[0,1],[-1,0],[0,-1]];   // along edge e, corner e -> e+1
 
 function curvable(it){ return it.type === "patio"; }
 function overhang(it){
   const c = it.cv || [0,0,0,0];
   return { t: Math.max(0, c[0]), r: Math.max(0, c[1]),
            b: Math.max(0, c[2]), l: Math.max(0, c[3]) };
-}
-function curved(it){
-  return !!((it.cv && it.cv.some(v => Math.abs(v) > 0.5)) ||
-            (it.r  && it.r.some(v => v > 0.5)));
-}
-function corners(it){
-  const x0=it.x, y0=it.y, x1=it.x+it.w, y1=it.y+it.d;
-  return [[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
-}
-/* Clamped so two radii on one edge cannot eat more than the edge. */
-function radii(it){
-  /* Cap each radius at half the short side first. Subtracting the overshoot in
-     halves, as this did at first, never converges: one huge radius just walks
-     around the four edges shedding half its excess each time and still comes
-     out bigger than the patio. */
-  const cap = Math.min(it.w, it.d) / 2;
-  const r = (it.r || [0,0,0,0]).map(v => Math.max(0, Math.min(cap, v)));
-  for (let e = 0; e < 4; e++){
-    const len = (e % 2 === 0) ? it.w : it.d;
-    const a = e, b = (e+1) % 4, sum = r[a] + r[b];
-    if (sum > len){ const k = len/sum; r[a] *= k; r[b] *= k; }
-  }
-  return r;
-}
-/* Where edge e starts and ends once the corner radii have eaten into it. */
-function edgeEnds(it, e){
-  const c = corners(it), r = radii(it);
-  const d0 = EDGE_DIR[e], d1 = EDGE_DIR[(e+1) % 4];
-  const a = c[e], b = c[(e+1) % 4];
-  return [[a[0] + d0[0]*r[e],       a[1] + d0[1]*r[e]],
-          [b[0] - d0[0]*r[(e+1)%4], b[1] - d0[1]*r[(e+1)%4]]];
-}
-function arcCentre(it, i){
-  const c = corners(it), r = radii(it)[i];
-  if (!r) return null;
-  const dOut = EDGE_DIR[i], dIn = EDGE_DIR[(i+3) % 4];
-  return [c[i][0] + dOut[0]*r - dIn[0]*r, c[i][1] + dOut[1]*r - dIn[1]*r];
-}
-function arcLen(it, i){ return radii(it)[i] * Math.PI / 2; }
-
-function outline(it, steps){
-  steps = steps || 18;
-  const c = corners(it), r = radii(it), cv = it.cv || [0,0,0,0];
-  const pts = [];
-  for (let e = 0; e < 4; e++){
-    /* Corner e first: a quarter arc from the incoming edge to the outgoing one. */
-    if (r[e] > 0.5){
-      const cen = arcCentre(it, e);
-      const dIn = EDGE_DIR[(e+3) % 4], dOut = EDGE_DIR[e];
-      const tIn  = [c[e][0] - dIn[0]*r[e],  c[e][1] - dIn[1]*r[e]];
-      const tOut = [c[e][0] + dOut[0]*r[e], c[e][1] + dOut[1]*r[e]];
-      let a0 = Math.atan2(tIn[1]-cen[1], tIn[0]-cen[0]);
-      let a1 = Math.atan2(tOut[1]-cen[1], tOut[0]-cen[0]);
-      let da = a1 - a0;
-      while (da >  Math.PI) da -= 2*Math.PI;
-      while (da < -Math.PI) da += 2*Math.PI;
-      const n = 10;
-      for (let k = 0; k <= n; k++){
-        const t = a0 + da*(k/n);
-        pts.push([cen[0] + Math.cos(t)*r[e], cen[1] + Math.sin(t)*r[e]]);
-      }
-    } else {
-      pts.push(c[e]);
-    }
-    /* Then edge e, between the tangent points, bowed if it has a bulge. */
-    const ends = edgeEnds(it, e), a = ends[0], b = ends[1];
-    const k = cv[e] || 0;
-    if (Math.abs(k) > 0.5){
-      const nm = NORMAL[e];
-      const m = [(a[0]+b[0])/2 + nm[0]*2*k, (a[1]+b[1])/2 + nm[1]*2*k];
-      for (let i = 1; i < steps; i++){
-        const t = i/steps, u = 1-t;
-        pts.push([u*u*a[0] + 2*u*t*m[0] + t*t*b[0],
-                  u*u*a[1] + 2*u*t*m[1] + t*t*b[1]]);
-      }
-    }
-    pts.push(b);
-  }
-  return pts;
-}
-function polyArea(p){
-  let a = 0;
-  for (let i = 0, N = p.length; i < N; i++){ const q = p[(i+1)%N];
-    a += p[i][0]*q[1] - q[0]*p[i][1]; }
-  return Math.abs(a)/2;
-}
-function polyPerim(p){
-  let L = 0;
-  for (let i = 0, N = p.length; i < N; i++){ const q = p[(i+1)%N];
-    L += Math.hypot(q[0]-p[i][0], q[1]-p[i][1]); }
-  return L;
 }
 /* Drawn from the very same points the area is measured from. */
 function shapePath(it){
@@ -693,7 +594,7 @@ function drawRadii(it){
 
 /* A plain rectangle flattens to exactly w x d, so nothing that was straight
    changes price. */
-const sqft = it => polyArea(outline(it)) / 144;
+const sqft = sqftOf;
 /* Cuts run both ways on a grid across the bounding box. A curved edge shortens
    the odd cut, so this reads a little long — the right way round for a budget. */
 function sawCutLf(it){
@@ -714,9 +615,13 @@ function priceItem(it){
     /* Round, square, rectangular and linear are all real builds — John builds to
        whatever the yard needs. Perimeter is the right basis for all of them; a
        round pit just measures its circumference rather than four sides. */
-    const per = it.shape === "round"
-      ? Math.PI * it.w / 12
-      : 2*(it.w + it.d)/12;
+    /* Measured off the same polygon that is drawn, like everything else
+       here, rather than from pi x d for a round one and 2(w+d) for the rest.
+       Those formulas were right, but they were a second description of the
+       shape, and a second description is a thing that can drift. The polygon
+       reads about 0.005% short of a true circle, some three cents on a ten
+       thousand dollar pit, and it errs toward the customer. */
+    const per = perimFtOf(it);
     const nm = { round:"Round", square:"Square", rect:"Rectangular", linear:"Linear" };
     return { label:(nm[it.shape] || "") + " fire pit",
              detail:per.toFixed(1) + " lf perimeter"
