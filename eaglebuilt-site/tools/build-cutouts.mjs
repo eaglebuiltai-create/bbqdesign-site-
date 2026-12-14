@@ -749,8 +749,41 @@ ${footer([r.b.name])}
     const n = RECS.filter(r => slugs.includes(r.b.slug)).length;
     return `<!--models:${list}-->${n}<!--/models-->`;
   });
+  h = faqFromPage(h);
   fs.writeFileSync(f, h);
 })();
+
+/* Rebuild the FAQPage block from the questions the page actually shows.
+   They had drifted apart completely: not one of the four schema questions
+   was worded like the <details> on the page, one ("What is the standard
+   height for an outdoor kitchen counter?") appeared nowhere on it at all,
+   and the visible "How wide should a BBQ island be?" was missing from the
+   schema. Google deprecated the FAQ rich result on 7 May 2026, so none of
+   this buys a SERP feature any more -- but the markup is still read, by
+   Google and by the answer engines, and markup that says things the page
+   does not is worse than no markup. Generated from the page now, so it
+   cannot drift a second time. */
+function faqFromPage(h) {
+  const ENT = { amp: "&", quot: '"', mdash: "\u2014", ndash: "\u2013", rsquo: "\u2019",
+                lsquo: "\u2018", nbsp: " ", lt: "<", gt: ">", "#39": "'" };
+  const clean = s => s.replace(/<[^>]*>/g, "")
+    .replace(/&(#?\w+);/g, (m, k) => (k in ENT ? ENT[k] : m))
+    .replace(/\s+/g, " ").trim();
+
+  const qs = [...h.matchAll(/<details>\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>\s*<\/details>/g)]
+    .map(m => ({ "@type": "Question", name: clean(m[1]),
+                 acceptedAnswer: { "@type": "Answer", text: clean(m[2]) } }));
+  if (!qs.length) throw new Error("/dimensions/ has no <details> questions to build a FAQPage from");
+
+  const tag = h.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!tag) throw new Error("/dimensions/ has no JSON-LD block");
+  const ld = JSON.parse(tag[1]);
+  const faq = (ld["@graph"] || []).find(n => n["@type"] === "FAQPage");
+  if (!faq) throw new Error("/dimensions/ JSON-LD has no FAQPage node");
+  faq.mainEntity = qs;
+  return h.replace(tag[0],
+    '<script type="application/ld+json">\n' + JSON.stringify(ld, null, 2) + '\n</script>');
+}
 
 /* ---------- sitemap ------------------------------------------------------ */
 (function sitemap() {
