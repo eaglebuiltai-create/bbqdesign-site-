@@ -242,3 +242,31 @@ export function curved(it) {
             (it.arc && it.arc.some(v => Math.abs(v) > 0.5)) ||
             (it.r   && it.r.some(v => v > 0.5)));
 }
+
+/**
+ * Is a point inside the shape? Ray casting over the same polygon again.
+ *
+ * The planner used to answer this with the bounding box, which is right for a
+ * rectangle and wrong for everything else this module can now draw: a circle
+ * could be picked up by a corner it does not have, and the gap between a bowed
+ * edge and its box belonged to the shape behind it.
+ */
+export function pointInPolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    if ((yi > pt[1]) !== (yj > pt[1]) &&
+        pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function hitShape(it, x, y) {
+  /* Cheap box test first: it rejects most items without flattening anything,
+     and no point outside the box is ever inside the shape. */
+  if (x < it.x || x > it.x + it.w || y < it.y || y > it.y + it.d) return false;
+  return pointInPolygon([x, y], outline(it, 36));
+}

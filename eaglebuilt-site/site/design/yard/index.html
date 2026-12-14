@@ -43,6 +43,15 @@ canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
   border-radius:9px;padding:8px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}
 .tools button:hover{border-color:#33507c;color:var(--txt)}
 .tools button.on{background:var(--blue);border-color:var(--blue);color:#04101f;font-weight:700}
+/* Without this the browser claims every drag on the canvas for its own scroll
+   and pinch, so two fingers move the page rather than the yard. */
+#c{touch-action:none}
+.viewctl{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:6}
+.viewctl button{background:rgba(12,17,28,.94);border:1px solid var(--line2);color:var(--muted);
+  border-radius:9px;width:34px;height:34px;font-size:15px;cursor:pointer;font-family:inherit;
+  display:flex;align-items:center;justify-content:center;padding:0}
+.viewctl button:hover:not(:disabled){border-color:#33507c;color:var(--txt)}
+.viewctl button:disabled{opacity:.35;cursor:default}
 .hint{position:absolute;bottom:12px;left:12px;z-index:6;background:rgba(12,17,28,.94);
   border:1px solid var(--line2);border-radius:9px;padding:7px 11px;font-size:12px;color:var(--muted)}
 
@@ -251,8 +260,16 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
       <div class="tools" id="tools">
         <button data-t="select" class="on">Select</button>
         <button data-t="patio">Draw hardscape</button>
+        <button data-t="oval">Circle / oval</button>
         <button data-t="firepit">Fire pit</button>
         <button data-t="kitchen">Kitchen</button>
+      </div>
+      <div class="viewctl" id="viewctl">
+        <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>&#8630;</button>
+        <button id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>&#8631;</button>
+        <button id="zoomOut" title="Zoom out" aria-label="Zoom out">&#8722;</button>
+        <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+        <button id="zoomFit" title="Fit the whole yard" aria-label="Fit the whole yard">&#9634;</button>
       </div>
       <div class="hint" id="hint">Set the yard size, then draw</div>
       <input type="file" id="planFile" accept="image/*" hidden>
@@ -339,7 +356,8 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
    ========================================================================== */
 import {
   NORMAL, EDGE_DIR, corners, radii, edgeEnds, arcCentre, arcLen,
-  outline, polyArea, polyPerim, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS
+  outline, polyArea, polyPerim, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS,
+  hitShape
 } from "./yard-geometry.js";
 
 const RATE = {
@@ -390,15 +408,82 @@ const S = {
 };
 let uid = 1;
 
+/* ---------- undo ----------
+   Rather than a mark() call in each of the nine handlers that change a shape
+   -- which is nine chances to forget one, and a tenth every time a handler is
+   added -- this listens in the capture phase, before any handler runs, and
+   takes a snapshot. Afterwards it compares: if nothing changed, nothing is
+   recorded, so clicking an already-selected swatch does not cost an undo.
+   A drag settles once on pointerup, not once per pointermove. */
+const history = { past: [], future: [], limit: 60 };
+let pending = null;
+const snapState = () => JSON.stringify(S.items);
+
+function mark(){ if (pending === null) pending = snapState(); }
+function settle(){
+  if (pending === null) return;
+  const now = snapState();
+  if (now !== pending){
+    history.past.push(pending);
+    if (history.past.length > history.limit) history.past.shift();
+    history.future.length = 0;
+  }
+  pending = null;
+  syncHistory();
+}
+function restore(json){
+  S.items = JSON.parse(json);
+  /* The selected shape may be one the undo removed. */
+  if (!S.items.some(i => i.id === S.sel)) S.sel = null;
+  syncSel(); renderQuote(); draw(); syncHistory();
+}
+function undo(){
+  settle();
+  if (!history.past.length) return;
+  history.future.push(snapState());
+  restore(history.past.pop());
+}
+function redo(){
+  settle();
+  if (!history.future.length) return;
+  history.past.push(snapState());
+  restore(history.future.pop());
+}
+function syncHistory(){
+  const u = document.getElementById("undoBtn"), r = document.getElementById("redoBtn");
+  if (u) u.disabled = !history.past.length;
+  if (r) r.disabled = !history.future.length;
+}
+/* Capture phase, so the snapshot is of the state BEFORE the handler runs. */
+["pointerdown", "change", "click"].forEach(t =>
+  document.addEventListener(t, mark, true));
+["change", "click"].forEach(t =>
+  document.addEventListener(t, () => setTimeout(settle, 0), true));
+addEventListener("pointerup", () => setTimeout(settle, 0));
+addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "z"){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (k === "y"){ e.preventDefault(); redo(); }
+});
+
 /* ---------- canvas + scale ---------- */
 const cv = document.getElementById("c"), g = cv.getContext("2d");
 const view = { s:1, ox:0, oy:0 };
+/* The scale at which the whole yard fits, without touching the view. Zoom
+   limits are relative to it, and it has to stay honest after a window
+   resize, so it is computed rather than remembered. */
+function fitScale(){
+  const W = cv.clientWidth || 900, H = cv.clientHeight || 600, pad = 60;
+  return Math.min((W-pad*2)/S.yardW, (H-pad*2)/S.yardD);
+}
 function fit(){
   const W = cv.clientWidth || 900, H = cv.clientHeight || 600;
-  const pad = 60;
-  view.s = Math.min((W-pad*2)/S.yardW, (H-pad*2)/S.yardD);
+  view.s = fitScale();
   view.ox = (W - S.yardW*view.s)/2;
   view.oy = (H - S.yardD*view.s)/2;
+  /* The view is the planner's again until somebody moves it. */
+  view.user = false;
 }
 const X = x => view.ox + x*view.s;
 const Y = y => view.oy + y*view.s;
@@ -411,7 +496,10 @@ function draw(){
   cv.width = W*dpr; cv.height = H*dpr;
   g.setTransform(dpr,0,0,dpr,0,0);
   g.clearRect(0,0,W,H);
-  fit();
+  /* Only while the view is still the one the planner chose. Calling this
+     unconditionally -- as it did -- recomputed the view every frame, so a
+     pan or a zoom was undone before anyone saw it. */
+  if (!view.user) fit();
 
   // traced plot map behind everything
   if (S.plan){
@@ -510,7 +598,7 @@ function label(it){
    outline, so a curve can never price differently from how it looks. */
 
 
-function curvable(it){ return it.type === "patio"; }
+function curvable(it){ return it.type === "patio" && !isRound(it); }
 function overhang(it){
   const c = it.cv || [0,0,0,0];
   return { t: Math.max(0, c[0]), r: Math.max(0, c[1]),
@@ -601,7 +689,11 @@ function sawCutLf(it){
   const sp = RATE.sawGrid[it.saw || "none"];
   if (!sp) return 0;
   const w = it.w/12, d = it.d/12;
-  return Math.max(0, Math.floor((w - .01)/sp)) * d + Math.max(0, Math.floor((d - .01)/sp)) * w;
+  const lf = Math.max(0, Math.floor((w - .01)/sp)) * d + Math.max(0, Math.floor((d - .01)/sp)) * w;
+  /* A grid over the bounding box counts cuts in corners an oval never had --
+     about 27% of them on a true circle. Scaling by how much of the box the
+     pour actually fills is rough, but it is rough in the right direction. */
+  return isRound(it) ? lf * (sqftOf(it) * 144) / (it.w * it.d) : lf;
 }
 const ftin = n => {
   const f = Math.floor(n/12), i = Math.round(n - f*12);
@@ -726,13 +818,85 @@ function hitHandle(x,y){
   return null;
 }
 function hit(x,y){
+  /* Follows the drawn shape, not its box, so a circle is not caught by a
+     corner it does not have and the notch under an inward bow belongs to
+     whatever is behind it. */
   for (let i = S.items.length-1; i >= 0; i--){
-    const it = S.items[i];
-    if (x >= it.x && x <= it.x+it.w && y >= it.y && y <= it.y+it.d) return it;
+    if (hitShape(S.items[i], x, y)) return S.items[i];
   }
   return null;
 }
+/* ---------- pan and zoom ----------
+   Two fingers pinch and pan together, a wheel zooms toward the cursor, and
+   dragging empty ground moves the yard under you. Most of the people who use
+   this are on a phone, where a 50 ft yard on a 390 px screen puts a 3 ft
+   dimension under 2 px: without this they cannot see what they drew, and a
+   number nobody can read is a number nobody believes. */
+const touches = new Map();
+let gesture = null;
+
+/* Put world point (wx,wy) under screen point (px,py) at scale s. */
+function zoomTo(s, wx, wy, px, py){
+  const base = fitScale();
+  view.s = Math.max(base * 0.5, Math.min(base * 10, s));
+  view.ox = px - wx * view.s;
+  view.oy = py - wy * view.s;
+  view.user = true;
+}
+function zoomBy(k){
+  const W = cv.clientWidth || 900, H = cv.clientHeight || 600;
+  zoomTo(view.s * k, invX(W/2), invY(H/2), W/2, H/2);
+  draw();
+}
+const pinchMid = r => {
+  const pts = [...touches.values()];
+  return [(pts[0][0] + pts[1][0])/2 - r.left, (pts[0][1] + pts[1][1])/2 - r.top];
+};
+const pinchGap = () => {
+  const pts = [...touches.values()];
+  return Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) || 1;
+};
 cv.addEventListener("pointerdown", e => {
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2){
+    drag = null;                       // the first finger was drawing; it is not any more
+    const r = cv.getBoundingClientRect(), m = pinchMid(r);
+    gesture = { gap: pinchGap(), s0: view.s, wx: invX(m[0]), wy: invY(m[1]) };
+    draw();
+  }
+});
+cv.addEventListener("pointermove", e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (!gesture || touches.size < 2) return;
+  const r = cv.getBoundingClientRect(), m = pinchMid(r);
+  /* The midpoint doubles as the pan: keeping the world point that started
+     under the fingers under them still is both gestures at once. */
+  zoomTo(gesture.s0 * (pinchGap() / gesture.gap), gesture.wx, gesture.wy, m[0], m[1]);
+  draw();
+});
+function endTouch(e){
+  touches.delete(e.pointerId);
+  if (touches.size < 2) gesture = null;
+}
+addEventListener("pointerup", endTouch);
+addEventListener("pointercancel", endTouch);
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  const px = e.clientX - r.left, py = e.clientY - r.top;
+  zoomTo(view.s * Math.exp(-e.deltaY * 0.0015), invX(px), invY(py), px, py);
+  draw();
+}, { passive:false });
+
+document.getElementById("zoomIn").onclick  = () => zoomBy(1.25);
+document.getElementById("zoomOut").onclick = () => zoomBy(1/1.25);
+document.getElementById("zoomFit").onclick = () => { fit(); draw(); };
+document.getElementById("undoBtn").onclick = undo;
+document.getElementById("redoBtn").onclick = redo;
+
+cv.addEventListener("pointerdown", e => {
+  if (gesture) { drag = null; return; }
   const r = cv.getBoundingClientRect();
   const x = invX(e.clientX - r.left), y = invY(e.clientY - r.top);
   cv.setPointerCapture(e.pointerId);
@@ -742,14 +906,28 @@ cv.addEventListener("pointerdown", e => {
     if (h){ drag = { mode: h.kind === "r" ? "radius" : "curve",
                      id:h.it.id, edge:h.e }; draw(); return; }
     const it = hit(x,y);
-    S.sel = it ? it.id : null;
-    if (it) drag = { mode:"move", id:it.id, gx:x-it.x, gy:y-it.y };
-    syncSel(); draw(); return;
+    if (it){
+      S.sel = it.id;
+      drag = { mode:"move", id:it.id, gx:x-it.x, gy:y-it.y };
+      syncSel(); draw(); return;
+    }
+    /* Empty ground. Do not deselect yet -- this may turn into a pan, and
+       losing the selection every time you shift the view is maddening.
+       pointerup deselects only if the ground never moved. */
+    drag = { mode:"pan", sx:e.clientX, sy:e.clientY,
+             ox:view.ox, oy:view.oy, moved:false };
+    return;
   }
   drag = { mode:"new", x0:x, y0:y, x1:x, y1:y };
 });
 cv.addEventListener("pointermove", e => {
-  if (!drag) return;
+  if (gesture || !drag) return;
+  if (drag.mode === "pan"){
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+    view.ox = drag.ox + dx; view.oy = drag.oy + dy; view.user = true;
+    draw(); return;
+  }
   const r = cv.getBoundingClientRect();
   const x = invX(e.clientX - r.left), y = invY(e.clientY - r.top);
   if (drag.mode === "new"){ drag.x1 = x; drag.y1 = y; draw(); }
@@ -806,12 +984,26 @@ cv.addEventListener("dblclick", e => {
   renderQuote(); draw();
 });
 addEventListener("pointerup", () => {
+  if (drag && drag.mode === "pan"){
+    if (!drag.moved){ S.sel = null; syncSel(); }
+    drag = null; draw(); return;
+  }
   if (drag && drag.mode === "new"){
     const r = norm(drag);
     if (r.w > 18 && r.d > 18){
       const it = { id: uid++, x:r.x, y:r.y, w:r.w, d:r.d, type:S.tool };
       if (S.tool === "patio"){ it.type = "patio"; it.mat = "stamped"; it.pattern = "running"; }
       if (S.tool === "firepit"){ it.shape = "round"; it.d = it.w; }   // round is the common one
+      if (S.tool === "oval"){
+        /* An oval drawn almost square was meant to be a circle. 8% is wide
+           enough to catch a hand aiming for round and narrow enough that a
+           deliberate oval survives. */
+        it.type = "patio"; it.shape = "ellipse";
+        it.mat = "stamped"; it.pattern = "running";
+        if (Math.abs(it.w - it.d) / Math.max(it.w, it.d) < 0.08){
+          const m = snap((it.w + it.d) / 2); it.w = m; it.d = m;
+        }
+      }
       S.items.push(it); S.sel = it.id;
       setTool("select"); syncSel();
     }
@@ -825,6 +1017,7 @@ function setTool(t){
   document.getElementById("hint").textContent =
     t === "select" ? "Drag to move · blue dot bows an edge · green square sets a corner radius · double-click to reset"
     : t === "patio" ? "Drag out the patio area"
+    : t === "oval" ? "Drag out the circle or oval · drag it square for a true circle"
     : "Drag out the footprint";
   cv.style.cursor = t === "select" ? "default" : "crosshair";
 }
@@ -870,10 +1063,17 @@ function syncSel(){
   if (!it || it.type === "kitchen"){ box.style.display = "none"; return; }
   box.style.display = "";
   const isPatio = it.type === "patio";
+  const round = isRound(it);
   /* Shape only means something for a fire pit; surface only for hardscape. */
   document.getElementById("fldShape").style.display = isPatio ? "none" : "";
   document.getElementById("fldMat").style.display = isPatio ? "" : "none";
   if (!isPatio) document.getElementById("selShape").value = it.shape || "round";
+  /* Width and depth are the two axes of an oval; saying so beats leaving
+     someone to work out why their circle has a "depth". */
+  document.getElementById("selW").previousElementSibling.textContent =
+    round ? (it.w === it.d ? "Diameter" : "Across") : "Width";
+  document.getElementById("selD").previousElementSibling.textContent =
+    round ? (it.w === it.d ? "Diameter" : "Top to bottom") : "Depth";
   document.getElementById("selMat").innerHTML = isPatio
     ? SURFACES.map(s => `<option value="${s.k}">${s.n}</option>`).join("")
     : "";
@@ -922,8 +1122,10 @@ document.getElementById("selAccess").onchange = e => { S.access = e.target.value
   document.getElementById(id).onchange = e => {
     const it = S.items.find(i => i.id === S.sel); if (!it) return;
     const v = parseLen(e.target.value); if (v == null) return syncSel();
+    const wasCircle = isRound(it) && it.w === it.d;
     if (id === "selW") it.w = Math.max(12, Math.min(S.yardW, v));
     else it.d = Math.max(12, Math.min(S.yardD, v));
+    if (wasCircle){ const m = (id === "selW") ? it.w : it.d; it.w = m; it.d = m; }
     renderQuote(); draw(); syncSel();
   };
 });

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  outline, ovalOutline, arcPoints, polyArea, polyPerim,
+  outline, ovalOutline, arcPoints, polyArea, polyPerim, hitShape, pointInPolygon,
   radii, corners, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS
 } from "../site/design/yard/yard-geometry.js";
 
@@ -175,5 +175,34 @@ describe("the price basis comes from the drawn polygon", () => {
     const b = Object.assign({}, a, { x: 913, y: -457 });
     near(sqftOf(a), sqftOf(b), 1e-9, "area is translation invariant");
     near(perimFtOf(a), perimFtOf(b), 1e-9, "perimeter is translation invariant");
+  });
+});
+
+describe("hit testing follows the shape, not the box", () => {
+  test("a circle is not grabbed by a corner it does not have", () => {
+    const pit = { x: 0, y: 0, w: 100, d: 100, shape: "round" };
+    assert.equal(hitShape(pit, 50, 50), true, "the middle is inside");
+    assert.equal(hitShape(pit, 3, 3), false, "the top-left corner of the box is not");
+    assert.equal(hitShape(pit, 50, 2), true, "but the top of the circle is");
+  });
+
+  test("a rectangle is still hit anywhere in its box", () => {
+    const p = { x: 10, y: 10, w: 100, d: 50, type: "patio" };
+    for (const [x, y] of [[11, 11], [109, 59], [60, 35], [11, 59]]) {
+      assert.equal(hitShape(p, x, y), true, x + "," + y + " should hit");
+    }
+    assert.equal(hitShape(p, 9, 35), false, "just outside the left edge");
+    assert.equal(hitShape(p, 60, 61), false, "below the bottom edge");
+  });
+
+  test("the notch cut by an inward bow belongs to whatever is behind it", () => {
+    const flat = { x: 0, y: 0, w: 200, d: 200, type: "patio" };
+    const bowed = Object.assign({}, flat, { cv: [-40, 0, 0, 0] });
+    assert.equal(hitShape(flat, 100, 10), true, "flat top edge covers this point");
+    assert.equal(hitShape(bowed, 100, 10), false, "bowed inward, it no longer does");
+  });
+
+  test("a point outside the bounding box is rejected without flattening", () => {
+    assert.equal(hitShape({ x: 0, y: 0, w: 10, d: 10 }, 999, 999), false);
   });
 });
