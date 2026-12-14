@@ -834,4 +834,5 @@
   <url><loc>https://eaglebuilt.ai/partners/</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
   <url><loc>https://eaglebuilt.ai/contact/</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://eaglebuilt.ai/consultation/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://eaglebuilt.ai/snap/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
 </urlset>
