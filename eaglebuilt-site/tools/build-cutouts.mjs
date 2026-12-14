@@ -489,17 +489,17 @@ ${popular.map(r => row(r, { showBrand: true }).replace('class="co"', 'class="co"
 <div id="coAll"></div>
 <noscript><p>Browse by brand: ${Object.values(BRANDS).map(b => `<a href="/dimensions/cutouts/${b.slug}/">${esc(b.name)}</a>`).join(" &middot; ")}</p></noscript>
 <script type="application/json" id="coData">${JSON.stringify({ g: groupsUsed.map(g => [g[0], g[1], groupSearchText(g)]), r: idx }).replace(/</g, "\\u003c")}</script>`;
-  const title = `Grill Cutout Size Chart — ${recs.length} Built-In Models`;
+  const title = `Built-In Grill Cutout Dimensions Chart — ${recs.length} Models`;
   const bl = Object.keys(BRANDS);
   /* Under 160 so Google renders it whole rather than writing its own. */
-  const desc = `Cutout width, height and depth for ${recs.length} built-in grills, burners, fridges, doors and drawers. Search by model number — every row links its spec sheet.`;
+  const desc = `Published cutout width, height and depth for ${recs.length} built-in grills, burners, fridges, doors and drawers. Search by model number — every row links its spec sheet.`;
   const brandCards = Object.values(BRANDS).map(b => {
     const n = RECS.filter(r => r.b === b).length;
     return `<a href="/dimensions/cutouts/${b.slug}/"><b>${esc(b.name)}</b> &middot; ${n} model${n > 1 ? "s" : ""}</a>`;
   }).join("");
   const ld = { "@context": "https://schema.org", "@graph": [
     crumbsLd([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts", url]]),
-    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: "Grill and equipment cutout size chart",
+    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: "Built-in grill and equipment cutout dimensions",
       description: desc, dateModified: DATA.map(r => r.verified_date).sort().pop(), mainEntity: { "@id": ORIGIN + url + "#models" } },
     itemListLd(popular, "Popular built-in equipment cutouts", url),
   ] };
@@ -509,7 +509,7 @@ ${crumbsHtml([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts
 
 <div class="hero slim" style="padding:22px 0 14px">
   <div class="wrap">
-    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">Grill and equipment cutout size chart</h1>
+    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">Built-in grill and equipment cutout dimensions</h1>
     <p style="margin:0;color:var(--muted);font-size:15px">Cutout W &times; H &times; D in inches. <b style="color:var(--txt)">Always confirm with the manufacturer's spec sheet before cutting.</b></p>
   </div>
 </div>
