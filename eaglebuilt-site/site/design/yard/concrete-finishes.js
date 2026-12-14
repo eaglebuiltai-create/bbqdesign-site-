@@ -210,8 +210,27 @@ export function shade(hex, amount) {
  * release worked into the joints. The caller fills with `body` and lines the
  * joints with `release`.
  */
-export function slabColours(colourKey, twoColour) {
+/**
+ * What the slab is actually coloured, given the finish and the choice.
+ *
+ * stamped defaults true because that is where the one/two colour question
+ * belongs: a mat is what puts release anywhere.
+ *   stamped, 1 colour   release over grey -- the body stays grey on purpose
+ *   stamped, 2 colour   integral body with release worked into it
+ *   not stamped         no mat, so no release coat: the colour IS the body,
+ *                       all the way through, and release is only the tone
+ *                       the broom drag marks are drawn in.
+ * A non-stamped pour in natural grey is just grey and carries no integral
+ * charge; any other colour is pigment in the mix (John, $5/sq ft,
+ * 2026-12-14), which is why integral is read off the colour there rather
+ * than off a separate switch.
+ */
+export function slabColours(colourKey, twoColour, stamped) {
   const base = colourOf(colourKey).c;
+  if (stamped === false) {
+    return { body: base, release: shade(base, -0.25),
+             integral: colourKey !== "grey" && !!colourKey };
+  }
   if (!twoColour) {
     return { body: colourOf("grey").c, release: shade(base, -0.25), integral: false };
   }

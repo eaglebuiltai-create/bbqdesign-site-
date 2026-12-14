@@ -429,7 +429,7 @@ import {
   resolveBlend, CUSTOM_BLEND
 } from "./paver-patterns.js";
 import {
-  FINISHES, STAMPS, CONCRETE_COLOURS, finishOf, isStamped,
+  FINISHES, STAMPS, CONCRETE_COLOURS, finishOf, isStamped, colourOf,
   stampCells, shade, slabColours
 } from "./concrete-finishes.js";
 import {
@@ -445,7 +445,10 @@ const RATE = {
      extraPass is the steel trowel and the salt finish, $2/sq ft over broom
      (John, 2026-12-14). This REPLACES the earlier "salt adds nothing" rule
      from 2026-09-06/07 — do not put that back from the old note. */
-  finish: { stain:5, seed:3, extraPass:2 },
+  /* integral is pigment in the mix on a pour with no mat (John,
+     2026-12-14). Stamped carries its colour in the stamped/stamped2 split
+     instead, so this never stacks on top of that. */
+  finish: { stain:5, seed:3, extraPass:2, integral:5 },
   /* Saw cut is per LINEAR foot of cut, not per square foot. Billing it by area
      over-charged it about threefold: a 20 x 30 patio on a 5 ft grid is 190 lf of
      cut, not 600 sq ft. */
@@ -850,7 +853,7 @@ function drawConcrete(it, box){
   const surf = SURFACES.find(x => x.k === it.mat);
   if (!surf || surf.kind !== "concrete" || drag) return;
   const bx = box || { x:it.x, y:it.y, w:it.w, d:it.d };
-  const col = slabColours(it.ccolour || "grey", !!it.twoColour);
+  const col = slabColours(it.ccolour || "grey", !!it.twoColour, isStamped(it.mat));
   const fin = finishOf(it.mat);
   const g2 = g;
   g2.save();                                   // the caller clipped the region
@@ -1233,8 +1236,14 @@ function priceGroup(grp){
     /* A steel trowel is more passes and a salt finish is a broadcast and a
        wash, so both sit over broom rather than on it. */
     const extra = !!finishOf(it.mat).extraPass;
+    /* Pigment through the mix on a pour with no mat. A stamped slab gets
+       its colour from the stamped/stamped2 rates instead, so this is read
+       only where there is no mat to carry release. */
+    const integral = !isStamped(it.mat)
+      && !!slabColours(it.ccolour || "grey", false, false).integral;
     const add = (it.stain ? RATE.finish.stain : 0) + (seeded ? RATE.finish.seed : 0)
-              + (extra ? RATE.finish.extraPass : 0);
+              + (extra ? RATE.finish.extraPass : 0)
+              + (integral ? RATE.finish.integral : 0);
     const rate = RATE.concrete[concreteRateKey(it)] + add;
     const base = Math.max(RATE.concreteMin, a * rate);
     /* NOTE: no placement here. Placement is a mobilisation cost for the whole
@@ -1243,6 +1252,7 @@ function priceGroup(grp){
     const cut = groupSawLf(grp), cutCost = cut * RATE.sawLf;
     const fx = [it.stain ? "acid stain, sealed" : null,
                 seeded ? "hand seeded" : null,
+                integral ? "integral colour, " + colourOf(it.ccolour).n.toLowerCase() : null,
                 isStamped(it.mat) ? (it.twoColour ? "2 colour, integral + release"
                                                     : "1 colour, release") : null,
                 isStamped(it.mat) ? (STAMPS.find(x => x.k === (it.stamp || "ashlar")) || STAMPS[0]).n : null]
@@ -1741,9 +1751,11 @@ function syncSel(){
        rate, so the choice is hidden and forced off rather than left showing
        and charging nothing: the quote was printing "2 colour, integral +
        release" on an exposed aggregate slab billed at the plain grey rate.
-       INTEGRAL COLOUR ON A NON-STAMPED POUR HAS NO RATE YET. Colouring a
-       broom slab is a real cost and currently quotes as grey -- John's
-       number needed. */
+       A NON-STAMPED POUR STILL TAKES COLOUR, as pigment through the mix:
+       $5/sq ft, John 2026-12-14. It needs no switch -- any colour but
+       natural grey IS integral there, because without a mat there is
+       nowhere else for colour to live. So the colour picker stays and the
+       depth choice does not. */
     if (!stamped) it.twoColour = false;
     document.getElementById("fldDepth").style.display = stamped ? "" : "none";
     document.getElementById("selDepth").value = it.twoColour ? "1" : "0";

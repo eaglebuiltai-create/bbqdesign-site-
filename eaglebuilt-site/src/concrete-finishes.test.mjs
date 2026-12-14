@@ -208,3 +208,57 @@ describe("the extra pass on a trowel and a salt finish", () => {
     }
   });
 });
+
+describe("integral colour on a pour with no mat", () => {
+  /* $5/sq ft, John 2026-12-14. Without a stamp mat there is no release
+     coat, so the colour is pigment through the mix and the body carries
+     it -- which also means there is no switch to read: any colour but
+     natural grey IS integral there. */
+  test("a coloured non-stamped slab is integral, and the body carries it", () => {
+    const c = slabColours("terra", false, false);
+    assert.equal(c.integral, true);
+    assert.equal(c.body, colourOf("terra").c, "the colour goes through, not over grey");
+  });
+
+  test("natural grey on a non-stamped pour is not a colour charge", () => {
+    const c = slabColours("grey", false, false);
+    assert.equal(c.integral, false, "grey concrete is just concrete");
+    assert.equal(c.body, colourOf("grey").c);
+  });
+
+  test("every other colour counts, so none is silently free", () => {
+    for (const col of CONCRETE_COLOURS) {
+      const c = slabColours(col.k, false, false);
+      assert.equal(c.integral, col.k !== "grey", col.k + " integral flag");
+      assert.equal(c.body, col.c, col.k + " reaches the body");
+    }
+  });
+
+  test("a stamped slab is untouched by this -- its colour is in its rate", () => {
+    /* The stamped/stamped2 split already prices one or two colours. If this
+       ever started reporting integral for stamped, the $5 would stack on
+       top of a rate that already includes the colour. */
+    const one = slabColours("terra", false, true);
+    assert.equal(one.integral, false, "1 colour stamped is release over grey");
+    assert.equal(one.body, colourOf("grey").c, "the body stays grey under release");
+    const two = slabColours("terra", true, true);
+    assert.equal(two.integral, true);
+    assert.equal(two.body, colourOf("terra").c);
+  });
+
+  test("leaving stamped unsaid still means stamped", () => {
+    /* The third argument was added later. Anything calling with two keeps
+       the behaviour it had. */
+    for (const two of [false, true]) {
+      assert.deepEqual(slabColours("adobe", two), slabColours("adobe", two, true));
+    }
+  });
+
+  test("the broom line tone follows the body on a coloured pour", () => {
+    /* release is what the drag marks are stroked in. On an adobe slab they
+       have to be a darker adobe, not a darker grey. */
+    const c = slabColours("adobe", false, false);
+    assert.notEqual(c.release, c.body, "the marks must be visible against it");
+    assert.match(c.release, /^#[0-9a-fA-F]{6}$/);
+  });
+});
