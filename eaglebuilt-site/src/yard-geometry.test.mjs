@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   outline, ovalOutline, arcPoints, polyArea, polyPerim, hitShape, pointInPolygon,
+  edgeLength, edgeMid, edgePoints, polylineLen, arcLen,
   radii, corners, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS
 } from "../site/design/yard/yard-geometry.js";
 
@@ -204,5 +205,58 @@ describe("hit testing follows the shape, not the box", () => {
 
   test("a point outside the bounding box is rejected without flattening", () => {
     assert.equal(hitShape({ x: 0, y: 0, w: 10, d: 10 }, 999, 999), false);
+  });
+});
+
+describe("a single edge can be measured on its own", () => {
+  test("a straight edge measures its side", () => {
+    const p = rect(240, 360);
+    near(edgeLength(p, 0), 240, 1e-9, "top");
+    near(edgeLength(p, 1), 360, 1e-9, "right");
+    near(edgeLength(p, 2), 240, 1e-9, "bottom");
+    near(edgeLength(p, 3), 360, 1e-9, "left");
+  });
+
+  test("a corner radius shortens the two edges it eats into", () => {
+    const p = rect(240, 360, { r: [30, 0, 0, 0] });
+    near(edgeLength(p, 0), 210, 1e-9, "top loses the radius");
+    near(edgeLength(p, 3), 330, 1e-9, "left loses it too");
+    near(edgeLength(p, 2), 240, 1e-9, "the far edge is untouched");
+  });
+
+  test("a bowed edge measures longer than its chord", () => {
+    const p = rect(240, 360, { cv: [36, 0, 0, 0] });
+    assert.ok(edgeLength(p, 0) > 240, "a bow adds length");
+    near(edgeLength(p, 2), 240, 1e-9, "and only to its own edge");
+  });
+
+  test("a typed semicircle on a 20 ft edge measures pi x 10 ft", () => {
+    const p = rect(240, 360, { arc: [120, 0, 0, 0] });
+    near(edgeLength(p, 0), Math.PI * 120, 0.3, "half circle on the top edge");
+  });
+
+  test("the four edges plus the four corners are the whole perimeter", () => {
+    const p = rect(240, 360, { r: [30, 18, 0, 42], cv: [0, 24, 0, 0] });
+    let sum = 0;
+    for (let e = 0; e < 4; e++) sum += edgeLength(p, e);
+    for (let i = 0; i < 4; i++) sum += arcLen(p, i);
+    near(sum, polyPerim(outline(p, CURVE_STEPS)), 0.5, "edges + corners = perimeter");
+  });
+
+  test("an edge midpoint lies halfway ALONG the edge, not at its corner", () => {
+    /* This is what the first version got wrong: a straight edge is two points,
+       so taking the middle ELEMENT of the array returned the far corner, and
+       every dimension on the drawing sat on a corner instead of an edge. */
+    const flat = edgeMid(rect(240, 360), 0);
+    near(flat.pt[0], 120, 1e-9, "halfway across the 20 ft top edge");
+    near(flat.pt[1], 0, 1e-9, "the flat top edge sits at y=0");
+    const right = edgeMid(rect(240, 360), 1);
+    near(right.pt[0], 240, 1e-9, "the right edge is at x=w");
+    near(right.pt[1], 180, 1e-9, "halfway down it");
+    const off = edgeMid(rect(240, 360, { r: [60, 0, 0, 0] }), 0);
+    near(off.pt[0], (60 + 240) / 2, 1e-9, "a corner radius shifts the middle along");
+    const bowed = edgeMid(rect(240, 360, { cv: [36, 0, 0, 0] }), 0);
+    assert.ok(bowed.pt[1] < -1, "an outward bow pushes the midpoint above it");
+    assert.deepEqual(flat.nm, [0, -1], "and the top edge faces up");
   });
 });

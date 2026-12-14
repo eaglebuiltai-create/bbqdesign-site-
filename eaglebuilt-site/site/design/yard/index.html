@@ -320,6 +320,19 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
           <div class="field"><label>Width</label><input type="text" id="selW" spellcheck="false"></div>
           <div class="field"><label>Depth</label><input type="text" id="selD" spellcheck="false"></div>
         </div>
+        <div id="fldEdge" style="display:none">
+          <div class="field"><label>Selected edge &mdash; <b id="edgeName">top</b></label></div>
+          <div class="row2">
+            <div class="field"><label>Length</label>
+              <input type="text" id="edgeLen" spellcheck="false"></div>
+            <div class="field"><label>Curve radius</label>
+              <input type="text" id="edgeArc" spellcheck="false" placeholder="straight"></div>
+          </div>
+          <div class="field" style="margin-top:-2px">
+            <label style="opacity:.75">A radius smaller than half the edge cannot reach both
+              ends, so it draws the half circle instead. Type a minus to curve inward, or
+              clear the box for a straight edge.</label></div>
+        </div>
         <div class="presets">
           <button id="delBtn" class="btn ghost" style="width:auto;padding:7px 11px">Delete</button>
         </div>
@@ -357,7 +370,7 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
 import {
   NORMAL, EDGE_DIR, corners, radii, edgeEnds, arcCentre, arcLen,
   outline, polyArea, polyPerim, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS,
-  hitShape
+  hitShape, edgeLength, edgeMid, edgePoints
 } from "./yard-geometry.js";
 
 const RATE = {
@@ -402,7 +415,7 @@ const FILL = {
 
 const S = {
   yardW: 45*12, yardD: 50*12,           // inches
-  tool: "select", items: [], sel: null,
+  tool: "select", items: [], sel: null, selEdge: null,
   access: "machine",
   plan: null, planOp: 0.5
 };
@@ -539,8 +552,16 @@ function draw(){
     g.strokeStyle = sel ? "#2E9BFF" : "rgba(255,255,255,.22)";
     g.lineWidth = sel ? 2.5 : 1;
     shapePath(it); g.stroke();
+    if (sel && S.selEdge !== null && curvable(it)){
+      const pts = edgePoints(it, S.selEdge, 36);
+      g.strokeStyle = "#8FD0FF"; g.lineWidth = 4; g.lineCap = "round";
+      g.beginPath(); g.moveTo(X(pts[0][0]), Y(pts[0][1]));
+      for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i][0]), Y(pts[i][1]));
+      g.stroke(); g.lineCap = "butt";
+    }
     if (curvable(it)) drawRadii(it);
     if (sel && curvable(it)) drawHandles(it);
+    if (sel) drawDims(it);
 
     // label + area
     const cx = X(it.x + it.w/2), cy = Y(it.y + it.d/2);
@@ -631,6 +652,49 @@ function cornerHandlePt(it, i){
   const off = r > 0.5 ? r : 14/Math.max(view.s, 1e-6);
   return [c[0] + d[0]*off, c[1] + d[1]*off];
 }
+/* A chip of text that stays readable over any fill. */
+function chip(px, py, txt, accent){
+  g.font = "600 11px ui-sans-serif,system-ui,-apple-system,sans-serif";
+  const w = g.measureText(txt).width + 12, h = 18;
+  g.fillStyle = accent ? "rgba(46,155,255,.96)" : "rgba(8,12,20,.9)";
+  g.strokeStyle = accent ? "#2E9BFF" : "rgba(255,255,255,.18)";
+  g.lineWidth = 1;
+  const x = px - w/2, y = py - h/2, r = 5;
+  g.beginPath();
+  g.moveTo(x+r, y); g.arcTo(x+w, y, x+w, y+h, r); g.arcTo(x+w, y+h, x, y+h, r);
+  g.arcTo(x, y+h, x, y, r); g.arcTo(x, y, x+w, y, r); g.closePath();
+  g.fill(); g.stroke();
+  g.fillStyle = accent ? "#04101f" : "#C9D6E8";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(txt, px, py + .5);
+}
+
+/* Dimensions on every edge, measured off the same points that were drawn --
+   so a bowed edge reads its arc, not the straight line it replaced. A crew
+   pulling a tape to this drawing gets the figure the pour actually needs. */
+function drawDims(it){
+  if (isRound(it)){
+    const cx = X(it.x + it.w/2), cy = Y(it.y + it.d/2);
+    const r = (it.w/2) * view.s;
+    g.strokeStyle = "rgba(255,255,255,.35)";
+    g.setLineDash([4,3]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.stroke();
+    g.setLineDash([]);
+    chip(cx, cy + 22, (it.w === it.d ? "\u00F8 " : "") + ftin(it.w)
+         + (it.w === it.d ? "" : " \u00D7 " + ftin(it.d)), false);
+    return;
+  }
+  for (let e = 0; e < 4; e++){
+    const L = edgeLength(it, e);
+    if (L < 12) continue;                       // too short to letter
+    const m = edgeMid(it, e);
+    const px = X(m.pt[0]) + m.nm[0] * 17, py = Y(m.pt[1]) + m.nm[1] * 17;
+    const bent = Math.abs((it.arc || [0,0,0,0])[e] || 0) > .5
+              || Math.abs((it.cv  || [0,0,0,0])[e] || 0) > .5;
+    chip(px, py, (bent ? "\u25DC " : "") + ftin(L), S.selEdge === e);
+  }
+}
+
 function drawHandles(it){
   for (let e = 0; e < 4; e++){
     const p = handlePt(it, e);
@@ -817,6 +881,27 @@ function hitHandle(x,y){
   }
   return null;
 }
+const EDGE_NAME = ["Top", "Right", "Bottom", "Left"];
+/* Near the boundary of the selected shape, and if so which edge. Checked
+   after the handles, which sit on the boundary too and are smaller targets. */
+function hitEdge(x, y){
+  const it = S.items.find(i => i.id === S.sel);
+  if (!it || !curvable(it)) return null;
+  const tol = 9 / view.s;
+  for (let e = 0; e < 4; e++){
+    const pts = edgePoints(it, e, 24);
+    for (let i = 1; i < pts.length; i++){
+      const a = pts[i-1], b = pts[i];
+      const dx = b[0]-a[0], dy = b[1]-a[1];
+      const len2 = dx*dx + dy*dy;
+      /* Distance from the point to this segment. */
+      let t = len2 ? ((x-a[0])*dx + (y-a[1])*dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(x - (a[0]+dx*t), y - (a[1]+dy*t)) < tol) return e;
+    }
+  }
+  return null;
+}
 function hit(x,y){
   /* Follows the drawn shape, not its box, so a circle is not caught by a
      corner it does not have and the notch under an inward bow belongs to
@@ -905,8 +990,14 @@ cv.addEventListener("pointerdown", e => {
     const h = hitHandle(x,y);
     if (h){ drag = { mode: h.kind === "r" ? "radius" : "curve",
                      id:h.it.id, edge:h.e }; draw(); return; }
+    /* An edge of the shape already selected, before the shape itself -- the
+       boundary is the one place a click can mean something more specific
+       than "pick this up". */
+    const ed = hitEdge(x,y);
+    if (ed !== null){ S.selEdge = ed; syncSel(); draw(); return; }
     const it = hit(x,y);
     if (it){
+      if (it.id !== S.sel) S.selEdge = null;
       S.sel = it.id;
       drag = { mode:"move", id:it.id, gx:x-it.x, gy:y-it.y };
       syncSel(); draw(); return;
@@ -914,6 +1005,7 @@ cv.addEventListener("pointerdown", e => {
     /* Empty ground. Do not deselect yet -- this may turn into a pan, and
        losing the selection every time you shift the view is maddening.
        pointerup deselects only if the ground never moved. */
+    S.selEdge = null;
     drag = { mode:"pan", sx:e.clientX, sy:e.clientY,
              ox:view.ox, oy:view.oy, moved:false };
     return;
@@ -1098,7 +1190,45 @@ function syncSel(){
   document.getElementById("selAccess").value = S.access;
   document.getElementById("selW").value = ftin(it.w);
   document.getElementById("selD").value = ftin(it.d);
+
+  const eBox = document.getElementById("fldEdge");
+  const e = S.selEdge;
+  if (e === null || !curvable(it)){ eBox.style.display = "none"; }
+  else {
+    eBox.style.display = "";
+    document.getElementById("edgeName").textContent = EDGE_NAME[e].toLowerCase();
+    document.getElementById("edgeLen").value = ftin(edgeLength(it, e));
+    const a = (it.arc || [0,0,0,0])[e] || 0;
+    document.getElementById("edgeArc").value = a ? (a < 0 ? "-" : "") + ftin(Math.abs(a)) : "";
+  }
 }
+document.getElementById("edgeLen").onchange = ev => {
+  const it = S.items.find(i => i.id === S.sel); if (!it || S.selEdge === null) return;
+  const v = parseLen(ev.target.value); if (v == null) return syncSel();
+  /* A side is as long as the shape is wide, so typing it resizes the shape --
+     and the two corner radii on that side have already eaten into what was
+     typed, so give back what they took or the edge comes out short. */
+  const r = radii(it), e = S.selEdge;
+  const eaten = r[e] + r[(e+1) % 4];
+  const want = Math.max(24, Math.min(e % 2 === 0 ? S.yardW : S.yardD, v + eaten));
+  if (e % 2 === 0) it.w = want; else it.d = want;
+  if (isRound(it)){ it.w = want; it.d = want; }
+  renderQuote(); draw(); syncSel();
+};
+document.getElementById("edgeArc").onchange = ev => {
+  const it = S.items.find(i => i.id === S.sel); if (!it || S.selEdge === null) return;
+  const raw = ev.target.value.trim();
+  if (!it.arc) it.arc = [0,0,0,0];
+  if (!raw){ it.arc[S.selEdge] = 0; renderQuote(); draw(); return syncSel(); }
+  const neg = raw.startsWith("-");
+  const v = parseLen(raw.replace(/^-/, ""));
+  if (v == null) return syncSel();
+  it.arc[S.selEdge] = neg ? -v : v;
+  /* A typed radius wins over a dragged bow, so clear the bow it replaces --
+     otherwise clearing the radius later would spring the old bow back. */
+  if (it.cv) it.cv[S.selEdge] = 0;
+  renderQuote(); draw(); syncSel();
+};
 document.getElementById("selMat").onchange = e => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;
   it.mat = e.target.value; syncSel(); renderQuote(); draw();

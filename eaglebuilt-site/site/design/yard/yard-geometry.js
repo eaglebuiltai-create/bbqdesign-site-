@@ -193,24 +193,76 @@ export function outline(it, steps) {
     }
 
     /* Then edge e, between the tangent points. */
-    const ends = edgeEnds(it, e), a = ends[0], b = ends[1];
-    const nm = NORMAL[e];
-
-    if (Math.abs(arc[e]) > 0.5) {
-      /* A typed radius wins over a dragged bow: the number is the intent. */
-      for (const p of arcPoints(a, b, arc[e], nm, steps * 10)) pts.push(p);
-    } else if (Math.abs(cv[e] || 0) > 0.5) {
-      const k = cv[e];
-      const m = [(a[0] + b[0]) / 2 + nm[0] * 2 * k, (a[1] + b[1]) / 2 + nm[1] * 2 * k];
-      for (let i = 1; i < steps; i++) {
-        const t = i / steps, u = 1 - t;
-        pts.push([u * u * a[0] + 2 * u * t * m[0] + t * t * b[0],
-                  u * u * a[1] + 2 * u * t * m[1] + t * t * b[1]]);
-      }
-    }
-    pts.push(b);
+    for (const q of edgePoints(it, e, steps)) pts.push(q);
   }
   return pts;
+}
+
+/**
+ * One edge, from tangent point to tangent point, including both ends.
+ *
+ * outline() builds the whole boundary from these, and the dimension printed
+ * beside an edge measures this. Same points, so the figure on the drawing is
+ * the figure that was drawn -- the rule this file exists to keep.
+ */
+export function edgePoints(it, e, steps) {
+  steps = steps || 18;
+  const ends = edgeEnds(it, e), a = ends[0], b = ends[1];
+  const nm = NORMAL[e];
+  const arc = (it.arc || [0, 0, 0, 0])[e] || 0;
+  const cv = (it.cv || [0, 0, 0, 0])[e] || 0;
+
+  if (Math.abs(arc) > 0.5) {
+    /* A typed radius wins over a dragged bow: the number is the intent. */
+    return [a, ...arcPoints(a, b, arc, nm, steps * 10), b];
+  }
+  if (Math.abs(cv) > 0.5) {
+    const m = [(a[0] + b[0]) / 2 + nm[0] * 2 * cv, (a[1] + b[1]) / 2 + nm[1] * 2 * cv];
+    const out = [a];
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps, u = 1 - t;
+      out.push([u * u * a[0] + 2 * u * t * m[0] + t * t * b[0],
+                u * u * a[1] + 2 * u * t * m[1] + t * t * b[1]]);
+    }
+    out.push(b);
+    return out;
+  }
+  return [a, b];
+}
+
+/** Length of an open run of points -- polyPerim without the closing leg. */
+export function polylineLen(p) {
+  let L = 0;
+  for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i-1][0], p[i][1] - p[i-1][1]);
+  return L;
+}
+
+/** The drawn length of edge e, in inches: straight, bowed or arced. */
+export function edgeLength(it, e) {
+  return polylineLen(edgePoints(it, e, CURVE_STEPS));
+}
+
+/**
+ * The point halfway ALONG edge e, and its outward normal -- where a dimension
+ * sits. Halfway along, not the middle element of the array: a straight edge is
+ * two points, so the middle element is its far corner, which is where the
+ * dimensions first landed.
+ */
+export function edgeMid(it, e) {
+  const pts = edgePoints(it, e, 24);
+  const half = polylineLen(pts) / 2;
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const seg = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+    if (run + seg >= half) {
+      const t = seg ? (half - run) / seg : 0;
+      return { pt: [pts[i-1][0] + (pts[i][0] - pts[i-1][0]) * t,
+                    pts[i-1][1] + (pts[i][1] - pts[i-1][1]) * t],
+               nm: NORMAL[e] };
+    }
+    run += seg;
+  }
+  return { pt: pts[pts.length - 1], nm: NORMAL[e] };
 }
 
 export function polyArea(p) {
