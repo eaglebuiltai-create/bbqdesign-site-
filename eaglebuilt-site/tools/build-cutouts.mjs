@@ -737,6 +737,18 @@ ${footer([r.b.name])}
   /* The meta description cannot hold a marker; keep its count in step by pattern. */
   h = h.replace(/real cutout sizes for \d+ built-in models/, `real cutout sizes for ${RECS.length} built-in models`);
   h = h.replace(/real manufacturer cutouts for \d+ built-in (components|models)/g, `real manufacturer cutouts for ${RECS.length} built-in models`);
+  /* Per-card model counts. The marker names the brand slugs; the data says
+     how many. They were hand-written once and then drifted badly -- the card
+     over the Summerset link claimed 32 models against 112 real pages -- so
+     the number is no longer something anybody has to remember to update. An
+     unknown slug throws rather than quietly printing a smaller catalogue. */
+  h = h.replace(/<!--models:([a-z0-9,-]+)-->\d+<!--\/models-->/g, (_, list) => {
+    const slugs = list.split(",");
+    const known = new Set(Object.values(BRANDS).map(b => b.slug));
+    for (const sl of slugs) if (!known.has(sl)) throw new Error("unknown brand slug on /dimensions/: " + sl);
+    const n = RECS.filter(r => slugs.includes(r.b.slug)).length;
+    return `<!--models:${list}-->${n}<!--/models-->`;
+  });
   fs.writeFileSync(f, h);
 })();
 
