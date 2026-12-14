@@ -329,6 +329,17 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
               <option value="45">45&deg;</option>
             </select></div>
         </div>
+        <div class="row2" id="fldConc">
+          <div class="field"><label>Colour</label>
+            <select id="selColour"></select></div>
+          <div class="field" id="fldDepth"><label>Colour depth</label>
+            <select id="selDepth">
+              <option value="0">1 colour — release only</option>
+              <option value="1">2 colour — integral + release</option>
+            </select></div>
+          <div class="field" id="fldStamp" style="grid-column:1/-1"><label>Stamp pattern</label>
+            <select id="selStamp"></select></div>
+        </div>
         <div class="field" id="fldFinish"><label>Decorative finish</label>
           <div class="presets">
             <button class="mini" id="fxStain">Acid stain +$5/sq ft</button>
@@ -412,6 +423,10 @@ import {
   UNITS, BLENDS, unitOf, blendOf, patternOf, patternsFor, layUnits, takeoff,
   resolveBlend, CUSTOM_BLEND
 } from "./paver-patterns.js";
+import {
+  FINISHES, STAMPS, CONCRETE_COLOURS, finishOf, isStamped,
+  stampCells, shade, slabColours
+} from "./concrete-finishes.js";
 
 const RATE = {
   concreteMin: 2500, paverMin: 2500,
@@ -426,6 +441,10 @@ const RATE = {
   sawLf: 3,
   sawGrid: { none:0, g4:4, g5:5, g6:6 },
   paver:    { standard:17, premium:21 },
+  /* Large format is its own cost: a 12x24 is heavier to set, less forgiving
+     of a base that is out, and wastes more at every cut. Only the 12x24
+     carries it -- the 12x12 does not. John's number, confirmed 2026-12-14. */
+  paverUnit: { slab1224: 4 },
   paverPattern: { running:0, herringbone:2, custom:3 },
   access:   { machine:0, hand:2 },
   placeFirst: 600, placeExtra: 300, yardsPerTruck: 9,
@@ -436,13 +455,25 @@ const RATE = {
      confirmed 2026-12-14. */
   borderLf: 12
 };
-const SURFACES = [
-  { k:"broom",     n:"Broom concrete, 1 colour",   kind:"concrete" },
-  { k:"stamped",   n:"Stamped concrete, 1 colour", kind:"concrete" },
-  { k:"stamped2",  n:"Stamped concrete, 2 colour", kind:"concrete" },
-  { k:"standard",  n:"Pavers — standard",          kind:"paver" },
-  { k:"premium",   n:"Pavers — premium",           kind:"paver" }
-];
+/* The concrete surfaces are the finishes, and the colour count is no longer
+   one of them. It was: "stamped, 1 colour" and "stamped, 2 colour" sat in this
+   list as if they were different surfaces, when the difference is whether the
+   colour goes through the slab or only on top of it. That belongs with the
+   colour, next to the swatch, which is where it is now; the rate still lands
+   on John's stamped or stamped2 bucket through concreteRateKey. */
+const SURFACES = FINISHES.map(f => ({ k:f.k, n:f.n + " concrete", kind:"concrete" }))
+  .concat([
+    { k:"standard",  n:"Pavers — standard",          kind:"paver" },
+    { k:"premium",   n:"Pavers — premium",           kind:"paver" }
+  ]);
+
+/* Which of John's concrete rates a finish lands on. Two-colour is the only
+   thing that moves a slab off the plain stamped rate. */
+function concreteRateKey(it){
+  const f = finishOf(it.mat);
+  if (!f.stamped) return "broom";
+  return it.twoColour ? "stamped2" : "stamped";
+}
 /* Which of John's three rate buckets each bond falls in. The buckets are his
    -- running 0, herringbone +2, custom +3 -- and every bond has to land in
    one of them rather than get a number of its own invented for it.
@@ -463,7 +494,8 @@ const ACCESS = [
   { k:"hand",    n:"Hand-carried / tight access" }
 ];
 const FILL = {
-  broom:"#6E7681", stamped:"#7C7468", stamped2:"#87796A",
+  broom:"#6E7681", trowel:"#787E86", salt:"#767C83", aggregate:"#7E7A70",
+  stamped:"#7C7468", stamped2:"#87796A",
   standard:"#8A8073", premium:"#9A8C7B",
   firepit:"#5A626E", kitchen:"#55606F"
 };
@@ -604,6 +636,7 @@ function draw(){
     g.globalAlpha = .92;
     shapePath(it); g.fill();
     drawPavers(it);
+    drawConcrete(it);
     /* The band sits INSIDE the outline, which is where a soldier course
        actually goes. Stroking at twice the width and clipping to the shape
        throws away the outer half, so the inner half is exactly the band --
@@ -734,6 +767,69 @@ const PAVER_CAP = 24000;
 /* The pattern, clipped to the shape. Clipping is what lets this file stay
    ignorant of bowed edges and circles: the field is laid over the bounding
    box and the shape itself decides what survives. */
+/* The slab itself. A broom finish is not a grey rectangle, and a stamped one
+   is not a photograph -- both are drawn, so they read at any zoom and recolour
+   the instant the swatch changes. Skipped mid-drag, like the pavers. */
+function drawConcrete(it){
+  const surf = SURFACES.find(x => x.k === it.mat);
+  if (!surf || surf.kind !== "concrete" || drag) return;
+  const col = slabColours(it.ccolour || "grey", !!it.twoColour);
+  const fin = finishOf(it.mat);
+  const g2 = g;
+  g2.save();
+  shapePath(it); g2.clip();
+  g2.fillStyle = col.body;
+  /* X and Y, the planner's own. A local pair here shadowed them and read
+     view.x / view.y, which do not exist -- the offsets are ox and oy -- so
+     every coordinate came out NaN and the slab drew as nothing at all. The
+     flat fill underneath is what you saw, and it looked like this function
+     was never called. */
+  g2.fillRect(X(it.x), Y(it.y), it.w*view.s, it.d*view.s);
+  if (fin.stamped){
+    const cells = stampCells(it.stamp || "ashlar", it, {});
+    g2.lineWidth = Math.max(0.5, 0.5*view.s);
+    g2.strokeStyle = col.release;
+    for (const c of cells){
+      /* Low spots hold the release, high spots show the body -- so each stone
+         is the body colour nudged, and the joint between them is the release. */
+      const lift = ((c.ci % 7) - 3) * 0.018;
+      g2.fillStyle = shade(col.body, lift);
+      g2.beginPath();
+      g2.moveTo(X(c.pts[0][0]), Y(c.pts[0][1]));
+      for (let i = 1; i < c.pts.length; i++) g2.lineTo(X(c.pts[i][0]), Y(c.pts[i][1]));
+      g2.closePath(); g2.fill(); g2.stroke();
+    }
+  } else if (fin.k === "broom"){
+    /* Drag marks, struck across the short way as a broom actually is. */
+    g2.strokeStyle = shade(col.body, -0.06);
+    g2.lineWidth = Math.max(0.4, 0.35*view.s);
+    const step = 1.5;
+    for (let y = it.y; y < it.y + it.d; y += step){
+      g2.beginPath(); g2.moveTo(X(it.x), Y(y)); g2.lineTo(X(it.x + it.w), Y(y)); g2.stroke();
+    }
+  } else if (fin.k === "salt" || fin.k === "aggregate") {
+    /* Salt leaves pits; seeded aggregate shows stone. Same scatter, different
+       size and count -- and deterministic, so it does not crawl on redraw. */
+    const big = fin.k === "aggregate";
+    const stepS = big ? 2.2 : 3.2;
+    g2.fillStyle = shade(col.body, big ? -0.18 : -0.12);
+    for (let y = it.y; y < it.y + it.d; y += stepS){
+      for (let x = it.x; x < it.x + it.w; x += stepS){
+        const h = (Math.imul(x|0, 73856093) ^ Math.imul(y|0, 19349663)) >>> 0;
+        if (!big && (h & 3)) continue;
+        const r = Math.max(0.35, ((h >>> 8 & 7) / 7 * (big ? 0.9 : 0.5) + 0.35) * view.s);
+        const jx = (h >>> 4 & 7) / 7 - 0.5, jy = (h >>> 12 & 7) / 7 - 0.5;
+        g2.beginPath();
+        g2.arc(X(x + jx*stepS), Y(y + jy*stepS), r, 0, Math.PI*2);
+        g2.fill();
+      }
+    }
+  }
+  /* Trowel is deliberately bare: a steel trowel finish is smooth, and drawing
+     texture on it would be drawing something that is not there. */
+  g2.restore();
+}
+
 function drawPavers(it){
   const surf = SURFACES.find(s => s.k === it.mat);
   if (!surf || surf.kind !== "paver") return;
@@ -905,14 +1001,21 @@ function priceItem(it){
   const a = sqft(it);
   const surf = SURFACES.find(s => s.k === it.mat) || SURFACES[0];
   if (surf.kind === "concrete"){
-    const add = (it.stain ? RATE.finish.stain : 0) + (it.seed ? RATE.finish.seed : 0);
-    const rate = RATE.concrete[it.mat] + add;
+    /* Exposed aggregate IS the hand-seeded finish, so it carries that add
+       whether or not the button is also on -- and only once. */
+    const seeded = it.seed || !!finishOf(it.mat).seeded;
+    const add = (it.stain ? RATE.finish.stain : 0) + (seeded ? RATE.finish.seed : 0);
+    const rate = RATE.concrete[concreteRateKey(it)] + add;
     const base = Math.max(RATE.concreteMin, a * rate);
     /* NOTE: no placement here. Placement is a mobilisation cost for the whole
        job, not per area — two patios poured the same day share one truck and
        one pump. Charging it per area double-billed it. See placementCost(). */
     const cut = sawCutLf(it), cutCost = cut * RATE.sawLf;
-    const fx = [it.stain ? "acid stain, sealed" : null, it.seed ? "hand seeded" : null]
+    const fx = [it.stain ? "acid stain, sealed" : null,
+                seeded ? "hand seeded" : null,
+                isStamped(it.mat) ? (it.twoColour ? "2 colour, integral + release"
+                                                    : "1 colour, release") : null,
+                isStamped(it.mat) ? (STAMPS.find(x => x.k === (it.stamp || "ashlar")) || STAMPS[0]).n : null]
       .filter(Boolean).join(" · ");
     /* The saw cutting sits outside the minimum — the minimum covers getting a
        pour to the site, the cutting is separate labour on top. */
@@ -922,7 +1025,10 @@ function priceItem(it){
                + (cut ? " · saw cut " + Math.round(cut) + " lf @ " + money(RATE.sawLf) : ""),
              v: base + cutCost, concrete:true, sqft:a };
   }
-  const rate = RATE.paver[it.mat] + RATE.paverPattern[BOND_RATE[it.pattern] || "running"] + RATE.access[S.access];
+  const rate = RATE.paver[it.mat]
+             + RATE.paverPattern[BOND_RATE[it.pattern] || "running"]
+             + (RATE.paverUnit[it.unit] || 0)
+             + RATE.access[S.access];
   const base = Math.max(RATE.paverMin, a * rate);
   const t = takeoff(it.pattern || "running", it.unit || "holland48", a);
   return { label:surf.n + " — " + t.unit,
@@ -956,7 +1062,7 @@ function placementCost(){
   const yards = totalSqft * (4/12) / 27;
   const trucks = Math.max(1, Math.ceil(yards / RATE.yardsPerTruck));
   const first = RATE.placeFirst + RATE.placeExtra * (trucks - 1);
-  const extraPours = conc.filter(it => it.mat === "stamped2").length;
+  const extraPours = conc.filter(it => isStamped(it.mat) && it.twoColour).length;
   return { v: first + extraPours * RATE.placeFirst,
            pours: 1 + extraPours, trucks, yards, areas: conc.length };
 }
@@ -1346,6 +1452,34 @@ function syncSel(){
   }
   /* Concrete only — you do not acid stain a paver. */
   const isConc = isPatio && surf && surf.kind === "concrete";
+  document.getElementById("fldConc").style.display = isConc ? "" : "none";
+  if (isConc){
+    if (!it.ccolour) it.ccolour = "grey";
+    if (!it.stamp) it.stamp = "ashlar";
+    document.getElementById("selColour").innerHTML =
+      CONCRETE_COLOURS.map(c => `<option value="${c.k}">${c.n}</option>`).join("");
+    document.getElementById("selColour").value = it.ccolour;
+    const stamped = isStamped(it.mat);
+    /* One colour or two is a stamped question. It is the difference between
+       John's stamped and stamped2 rates -- release over grey, or an integral
+       body with release worked into it -- and a mat is what puts the release
+       anywhere. On a broom or seeded slab there is no release and no second
+       rate, so the choice is hidden and forced off rather than left showing
+       and charging nothing: the quote was printing "2 colour, integral +
+       release" on an exposed aggregate slab billed at the plain grey rate.
+       INTEGRAL COLOUR ON A NON-STAMPED POUR HAS NO RATE YET. Colouring a
+       broom slab is a real cost and currently quotes as grey -- John's
+       number needed. */
+    if (!stamped) it.twoColour = false;
+    document.getElementById("fldDepth").style.display = stamped ? "" : "none";
+    document.getElementById("selDepth").value = it.twoColour ? "1" : "0";
+    document.getElementById("fldStamp").style.display = stamped ? "" : "none";
+    if (stamped){
+      document.getElementById("selStamp").innerHTML =
+        STAMPS.map(x => `<option value="${x.k}">${x.n}</option>`).join("");
+      document.getElementById("selStamp").value = it.stamp;
+    }
+  }
   document.getElementById("fldFinish").style.display = isConc ? "" : "none";
   document.getElementById("fxStain").classList.toggle("on", !!it.stain);
   document.getElementById("fxSeed").classList.toggle("on", !!it.seed);
@@ -1452,6 +1586,18 @@ document.getElementById("mixCount").onchange = e => {
   it.custom = (it.custom || []).slice(0, n);
   while (it.custom.length < n) it.custom.push("#9A8C7B");
   syncSel(); draw();
+};
+[["selColour","ccolour"],["selStamp","stamp"]].forEach(([id, key]) => {
+  document.getElementById(id).onchange = e => {
+    const it = S.items.find(x => x.id === S.sel); if (!it) return;
+    it[key] = e.target.value; renderQuote(); draw();
+  };
+});
+document.getElementById("selDepth").onchange = e => {
+  const it = S.items.find(x => x.id === S.sel); if (!it) return;
+  /* Two colour changes the rate AND the placement, because the release goes
+     on at the pour -- so the quote has to be rebuilt, not just redrawn. */
+  it.twoColour = e.target.value === "1"; renderQuote(); draw();
 };
 document.getElementById("selRot").onchange = e => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;
