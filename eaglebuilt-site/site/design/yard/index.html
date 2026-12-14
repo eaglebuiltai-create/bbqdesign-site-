@@ -265,6 +265,7 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
         <button data-t="select" class="on">Select</button>
         <button data-t="patio">Draw hardscape</button>
         <button data-t="oval">Circle / oval</button>
+        <button data-t="cutout">Cut-out</button>
         <button data-t="firepit">Fire pit</button>
         <button data-t="kitchen">Kitchen</button>
       </div>
@@ -427,6 +428,9 @@ import {
   FINISHES, STAMPS, CONCRETE_COLOURS, finishOf, isStamped,
   stampCells, shade, slabColours
 } from "./concrete-finishes.js";
+import {
+  orient, regionArea, regionPerim, pointInRegion, groupItems, boundaryOf
+} from "./combine.js";
 
 const RATE = {
   concreteMin: 2500, paverMin: 2500,
@@ -630,19 +634,76 @@ function draw(){
   g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText("HOUSE", X(S.yardW/2), Y(0)-7);
 
+  /* Each merged region is drawn as ONE path, with cut-outs wound the other
+     way so the winding rule turns them into holes. That is also why the
+     pattern is laid for the whole region rather than per rectangle: two
+     joined slabs sharing a field of pavers have no seam down the middle,
+     because there is only one field. */
+  patioGroups().forEach(grp => {
+    const lead = leadOf(grp), bx = groupBox(grp);
+    g.save();
+    regionClip(grp);
+    g.globalAlpha = .92;
+    g.fillStyle = FILL[lead.mat] || "#6E7681";
+    g.fillRect(X(bx.x), Y(bx.y), bx.w*view.s, bx.d*view.s);
+    drawPavers(lead, bx);
+    drawConcrete(lead, bx);
+    if (lead.border > 0){
+      /* Still the inner half of a double-width stroke, but struck round the
+         merged edge -- so the course follows the outside of the finished
+         slab and runs round the cut-outs too, which is where it really goes. */
+      g.strokeStyle = "rgba(240,244,250,.62)";
+      g.lineWidth = lead.border * 2 * view.s;
+      strokeBoundary(grp);
+    }
+    g.restore();
+    g.globalAlpha = 1;
+    g.strokeStyle = "rgba(255,255,255,.3)"; g.lineWidth = 1.25;
+    strokeBoundary(grp);
+
+    const a = groupSqft(grp), shapes = grp.filter(x => x.op !== "cut").length;
+    const cuts = grp.filter(x => x.op === "cut").length;
+    const cx = X(bx.x + bx.w/2), cy = Y(bx.y + bx.d/2);
+    g.fillStyle = "rgba(255,255,255,.86)";
+    g.font = "700 11px Inter, system-ui, sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(label(lead), cx, cy - 7);
+    g.font = "500 10px Inter, system-ui, sans-serif";
+    g.fillStyle = "rgba(255,255,255,.6)";
+    const made = (shapes > 1 ? shapes + " joined" : "")
+      + (cuts ? (shapes > 1 ? ", " : "") + cuts + " cut" : "");
+    g.fillText(Math.round(a) + " sq ft  ·  " + ftin(groupPerimFt(grp) * 12) + " edge"
+      + (made ? "  ·  " + made : ""), cx, cy + 7);
+  });
+  /* A cut-out that bit nothing would otherwise be invisible -- no fill, no
+     region, no way to find the thing you drew and get rid of it. */
+  S.items.forEach(it => {
+    if (it.op !== "cut") return;
+    g.save();
+    g.setLineDash([5,4]);
+    g.strokeStyle = "rgba(255,150,150,.75)"; g.lineWidth = 1.25;
+    shapePath(it); g.stroke();
+    g.restore();
+  });
+
   S.items.forEach(it => {
     const sel = it.id === S.sel;
-    g.fillStyle = FILL[it.mat || it.type] || "#6E7681";
-    g.globalAlpha = .92;
-    shapePath(it); g.fill();
-    drawPavers(it);
-    drawConcrete(it);
+    /* A patio's fill, pattern and border belong to its merged region and were
+       drawn in the pass above. Everything from the selection outline down is
+       per rectangle, because a rectangle is still what you take hold of and
+       edit -- the merge is what the slab IS, not how it is built. */
+    const merged = it.type === "patio";
+    if (!merged){
+      g.fillStyle = FILL[it.mat || it.type] || "#6E7681";
+      g.globalAlpha = .92;
+      shapePath(it); g.fill();
+    }
     /* The band sits INSIDE the outline, which is where a soldier course
        actually goes. Stroking at twice the width and clipping to the shape
        throws away the outer half, so the inner half is exactly the band --
        and it follows every bow and arc for free, because it is the same path
        everything else is drawn from. */
-    if (it.border > 0){
+    if (!merged && it.border > 0){
       g.save();
       shapePath(it); g.clip();
       shapePath(it);
@@ -656,9 +717,14 @@ function draw(){
       g.restore();
     }
     g.globalAlpha = 1;
-    g.strokeStyle = sel ? "#2E9BFF" : "rgba(255,255,255,.22)";
-    g.lineWidth = sel ? 2.5 : 1;
-    shapePath(it); g.stroke();
+    /* An unselected member of a merged slab gets no outline of its own: the
+       region already drew the edge that is really there, and tracing the
+       rectangles inside it would draw joins that do not exist. */
+    if (sel || !merged){
+      g.strokeStyle = sel ? "#2E9BFF" : "rgba(255,255,255,.22)";
+      g.lineWidth = sel ? 2.5 : 1;
+      shapePath(it); g.stroke();
+    }
     if (sel && S.selEdge !== null && curvable(it)){
       const pts = edgePoints(it, S.selEdge, 36);
       g.strokeStyle = "#8FD0FF"; g.lineWidth = 4; g.lineCap = "round";
@@ -670,7 +736,10 @@ function draw(){
     if (sel && curvable(it)) drawHandles(it);
     if (sel) drawDims(it);
 
-    // label + area
+    /* The label says what the SLAB is, so it belongs to the region and is
+       drawn with it. A rectangle inside a merged slab saying "412 sq ft" when
+       the slab is 980 would be the drawing contradicting the quote. */
+    if (merged) return;
     const cx = X(it.x + it.w/2), cy = Y(it.y + it.d/2);
     g.fillStyle = "rgba(255,255,255,.86)";
     g.font = "700 11px Inter, system-ui, sans-serif";
@@ -770,23 +839,23 @@ const PAVER_CAP = 24000;
 /* The slab itself. A broom finish is not a grey rectangle, and a stamped one
    is not a photograph -- both are drawn, so they read at any zoom and recolour
    the instant the swatch changes. Skipped mid-drag, like the pavers. */
-function drawConcrete(it){
+function drawConcrete(it, box){
   const surf = SURFACES.find(x => x.k === it.mat);
   if (!surf || surf.kind !== "concrete" || drag) return;
+  const bx = box || { x:it.x, y:it.y, w:it.w, d:it.d };
   const col = slabColours(it.ccolour || "grey", !!it.twoColour);
   const fin = finishOf(it.mat);
   const g2 = g;
-  g2.save();
-  shapePath(it); g2.clip();
+  g2.save();                                   // the caller clipped the region
   g2.fillStyle = col.body;
   /* X and Y, the planner's own. A local pair here shadowed them and read
      view.x / view.y, which do not exist -- the offsets are ox and oy -- so
      every coordinate came out NaN and the slab drew as nothing at all. The
      flat fill underneath is what you saw, and it looked like this function
      was never called. */
-  g2.fillRect(X(it.x), Y(it.y), it.w*view.s, it.d*view.s);
+  g2.fillRect(X(bx.x), Y(bx.y), bx.w*view.s, bx.d*view.s);
   if (fin.stamped){
-    const cells = stampCells(it.stamp || "ashlar", it, {});
+    const cells = stampCells(it.stamp || "ashlar", bx, {});
     g2.lineWidth = Math.max(0.5, 0.5*view.s);
     g2.strokeStyle = col.release;
     for (const c of cells){
@@ -804,8 +873,8 @@ function drawConcrete(it){
     g2.strokeStyle = shade(col.body, -0.06);
     g2.lineWidth = Math.max(0.4, 0.35*view.s);
     const step = 1.5;
-    for (let y = it.y; y < it.y + it.d; y += step){
-      g2.beginPath(); g2.moveTo(X(it.x), Y(y)); g2.lineTo(X(it.x + it.w), Y(y)); g2.stroke();
+    for (let y = bx.y; y < bx.y + bx.d; y += step){
+      g2.beginPath(); g2.moveTo(X(bx.x), Y(y)); g2.lineTo(X(bx.x + bx.w), Y(y)); g2.stroke();
     }
   } else if (fin.k === "salt" || fin.k === "aggregate") {
     /* Salt leaves pits; seeded aggregate shows stone. Same scatter, different
@@ -813,8 +882,8 @@ function drawConcrete(it){
     const big = fin.k === "aggregate";
     const stepS = big ? 2.2 : 3.2;
     g2.fillStyle = shade(col.body, big ? -0.18 : -0.12);
-    for (let y = it.y; y < it.y + it.d; y += stepS){
-      for (let x = it.x; x < it.x + it.w; x += stepS){
+    for (let y = bx.y; y < bx.y + bx.d; y += stepS){
+      for (let x = bx.x; x < bx.x + bx.w; x += stepS){
         const h = (Math.imul(x|0, 73856093) ^ Math.imul(y|0, 19349663)) >>> 0;
         if (!big && (h & 3)) continue;
         const r = Math.max(0.35, ((h >>> 8 & 7) / 7 * (big ? 0.9 : 0.5) + 0.35) * view.s);
@@ -830,7 +899,58 @@ function drawConcrete(it){
   g2.restore();
 }
 
-function drawPavers(it){
+function ringTo(ring){
+  g.moveTo(X(ring[0][0]), Y(ring[0][1]));
+  for (let i = 1; i < ring.length; i++) g.lineTo(X(ring[i][0]), Y(ring[i][1]));
+  g.closePath();
+}
+
+/**
+ * Clip to the merged region: inside any slab, inside no cut-out.
+ *
+ * The first attempt put slabs and cut-outs in ONE path wound against each
+ * other and let the nonzero rule do the work. That is wrong wherever two
+ * slabs overlap: the winding there is two, so a cut-out taking one away
+ * leaves one, and the hole fills in. The area said 1,022 sq ft and the
+ * drawing showed 1,166 -- the drawing and the price disagreeing about the
+ * same slab, which is the one thing this planner must never do.
+ *
+ * Clipping is intersection, so the holes come out one at a time: for each
+ * cut-out, clip to "the whole yard except this". Any number of them, overlap
+ * each other or not, and the answer stays right.
+ */
+function regionClip(grp){
+  g.beginPath();
+  for (const it of grp) if (it.op !== "cut") ringTo(orient(ringOf(it), true));
+  g.clip();
+  const far = 1e5;
+  for (const it of grp){
+    if (it.op !== "cut") continue;
+    g.beginPath();
+    /* Wound the opposite way to the hole, so the two cancel exactly there
+       and nowhere else. */
+    ringTo([[-far,-far], [far,-far], [far,far], [-far,far]]);
+    ringTo(orient(ringOf(it), false));
+    g.clip();
+  }
+}
+
+/* The merged outline, and only it. Stroking the members' own rings would
+   draw the joins between them -- lines that are not edges of anything once
+   the slabs are one slab. boundaryOf already worked out which pieces of edge
+   survive, for the measuring; the same pieces are what gets drawn, which is
+   how the outline cannot drift from the square footage. Order does not
+   matter to a stroke, so they go down as loose segments. */
+function strokeBoundary(grp){
+  g.beginPath();
+  for (const e of boundaryOf(grp.map(memberOf))){
+    g.moveTo(X(e.a[0]), Y(e.a[1]));
+    g.lineTo(X(e.b[0]), Y(e.b[1]));
+  }
+  g.stroke();
+}
+
+function drawPavers(it, box){
   const surf = SURFACES.find(s => s.k === it.mat);
   if (!surf || surf.kind !== "paver") return;
   /* While something is being dragged the flat fill stands in. Laying eleven
@@ -839,11 +959,12 @@ function drawPavers(it){
   if (drag) return;
   const cols = resolveBlend(it.blend, it.custom);
   const units = layUnits(it.pattern || "running", it.unit || "holland48",
-                         { x:it.x, y:it.y, w:it.w, d:it.d }, { rotation: it.rot || 0 });
+                         box || { x:it.x, y:it.y, w:it.w, d:it.d },
+                         { rotation: it.rot || 0 });
   if (units.length > PAVER_CAP) return;
 
+  /* The caller has already clipped to the merged region. */
   g.save();
-  shapePath(it); g.clip();
   /* Joints are drawn as the gap between units rather than as lines: inset
      each face by half a joint and let the darker ground show through. */
   const joint = 0.1875;                      // 3/16", a swept sand joint
@@ -977,6 +1098,71 @@ const ftin = n => {
 };
 const money = v => "$" + Math.round(v).toLocaleString();
 
+/* ---------- combining ---------- */
+/* Areas that overlap are one area. Nobody pours a slab twice, and until now
+   the tool charged for the overlap once per shape that covered it -- so an L
+   drawn the obvious way, as two rectangles, was quoted with its corner in it
+   twice. Everything below reads the merged region instead: one outline, one
+   square footage, one quote line. */
+const ringOf = it => outline(it, 48);
+const memberOf = it => ({ pts: ringOf(it), op: it.op === "cut" ? "cut" : "add" });
+/* Same surface or it is not the same pour. Pavers butted against concrete is
+   two jobs however flush the joint. */
+const samePour = (a, b) => a.mat === b.mat;
+
+/* Working out the groups means testing every shape against every other, and
+   the draw, the quote, the border and the placement all want the answer --
+   four times a frame, and a frame happens on every pointermove of a drag.
+   The shapes only change when the drawing does, so the answer is kept until
+   something about them differs. Rectangles flatten to four corners, so the
+   usual yard is cheap; it is a yard of circles and bowed edges on a phone
+   that this is here for. */
+let groupCache = { sig: null, out: null };
+function patioGroups(){
+  const pts = S.items.filter(it => it.type === "patio");
+  let sig = "";
+  for (const it of pts){
+    sig += it.id + "," + it.x + "," + it.y + "," + it.w + "," + it.d + "," +
+           it.mat + "," + (it.op || "") + "," + (it.r || "") + "," +
+           (it.cv || "") + "," + (it.arc || "") + "," + (it.shape || "") + ";";
+  }
+  if (groupCache.sig === sig) return groupCache.out;
+  const out = groupItems(pts, ringOf, samePour).map(ix => ix.map(i => pts[i]));
+  groupCache = { sig, out };
+  return out;
+}
+/* The shape a group is quoted on: its biggest slab. Biggest rather than
+   first, so dragging a small patch onto a big patio does not repave the
+   patio in the patch's material. */
+function leadOf(grp){
+  let best = null, bestA = -1;
+  for (const it of grp){
+    if (it.op === "cut") continue;
+    const a = it.w * it.d;
+    if (a > bestA){ bestA = a; best = it; }
+  }
+  return best || grp[0];
+}
+const groupSqft = grp => regionArea(grp.map(memberOf)) / 144;
+const groupPerimFt = grp => regionPerim(grp.map(memberOf)) / 12;
+function groupBox(grp){
+  const adds = grp.filter(it => it.op !== "cut");
+  const x0 = Math.min(...adds.map(it => it.x)), y0 = Math.min(...adds.map(it => it.y));
+  const x1 = Math.max(...adds.map(it => it.x + it.w)), y1 = Math.max(...adds.map(it => it.y + it.d));
+  return { x:x0, y:y0, w:x1-x0, d:y1-y0 };
+}
+/* Control joints are struck once over the finished pour, so summing each
+   shape's own grid counts the overlap twice. Scaling by how much of the
+   shapes' combined area actually survives the merge takes exactly that back
+   out. */
+function groupSawLf(grp){
+  const adds = grp.filter(it => it.op !== "cut");
+  const raw = adds.reduce((a, it) => a + sawCutLf(it), 0);
+  if (!raw) return 0;
+  const boxes = adds.reduce((a, it) => a + sqftOf(it), 0);
+  return boxes > 0 ? raw * (groupSqft(grp) / boxes) : raw;
+}
+
 /* ---------- pricing ---------- */
 function priceItem(it){
   if (it.type === "firepit"){
@@ -996,9 +1182,18 @@ function priceItem(it){
                + (per * RATE.firepitLf < RATE.firepitMin ? " · minimum build" : ""),
              v: Math.max(RATE.firepitMin, per * RATE.firepitLf) };
   }
-  if (it.type === "kitchen") return null;      // priced in the kitchen designer
+  return null;      // kitchens are priced in the kitchen designer; patios by group
+}
 
-  const a = sqft(it);
+function priceGroup(grp){
+  const it = leadOf(grp);
+  const a = groupSqft(grp);
+  if (a <= 0) return null;                    // cut away to nothing
+  const shapes = grp.filter(x => x.op !== "cut").length;
+  const cuts = grp.filter(x => x.op === "cut").length;
+  const made = [shapes > 1 ? shapes + " shapes joined" : null,
+                cuts ? cuts + " cut-out" + (cuts > 1 ? "s" : "") : null]
+    .filter(Boolean).join(" · ");
   const surf = SURFACES.find(s => s.k === it.mat) || SURFACES[0];
   if (surf.kind === "concrete"){
     /* Exposed aggregate IS the hand-seeded finish, so it carries that add
@@ -1010,7 +1205,7 @@ function priceItem(it){
     /* NOTE: no placement here. Placement is a mobilisation cost for the whole
        job, not per area — two patios poured the same day share one truck and
        one pump. Charging it per area double-billed it. See placementCost(). */
-    const cut = sawCutLf(it), cutCost = cut * RATE.sawLf;
+    const cut = groupSawLf(grp), cutCost = cut * RATE.sawLf;
     const fx = [it.stain ? "acid stain, sealed" : null,
                 seeded ? "hand seeded" : null,
                 isStamped(it.mat) ? (it.twoColour ? "2 colour, integral + release"
@@ -1021,6 +1216,7 @@ function priceItem(it){
        pour to the site, the cutting is separate labour on top. */
     return { label:surf.n + (fx ? " — " + fx : ""),
              detail:Math.round(a) + " sq ft @ " + money(rate) + "/sq ft"
+               + (made ? " · " + made : "")
                + (base > a*rate ? " · minimum" : "")
                + (cut ? " · saw cut " + Math.round(cut) + " lf @ " + money(RATE.sawLf) : ""),
              v: base + cutCost, concrete:true, sqft:a };
@@ -1031,7 +1227,7 @@ function priceItem(it){
              + RATE.access[S.access];
   const base = Math.max(RATE.paverMin, a * rate);
   const t = takeoff(it.pattern || "running", it.unit || "holland48", a);
-  return { label:surf.n + " — " + t.unit,
+  return { label:surf.n + " — " + t.unit + (made ? " (" + made + ")" : ""),
            detail:Math.round(a) + " sq ft @ " + money(rate) + "/sq ft"
              + (base > a*rate ? " · minimum" : "")
              + " · " + t.order.toLocaleString() + " units to order ("
@@ -1047,31 +1243,42 @@ function priceItem(it){
    foot because that is what it costs: the area it covers is already paid for
    in the field rate, and billing it again would charge twice for one slab. */
 function borderCost(){
-  const withB = S.items.filter(it => it.type === "patio" && (it.border || 0) > 0);
+  /* A border follows the finished edge, so it is measured round the merged
+     shape -- not round each rectangle, which would have charged for edges
+     buried in the middle of the slab. */
+  const withB = patioGroups().filter(g => (leadOf(g).border || 0) > 0);
   if (!withB.length) return null;
-  const lf = withB.reduce((a, it) => a + perimFtOf(it), 0);
-  const widths = [...new Set(withB.map(it => it.border))].sort((a,b) => a-b);
+  const lf = withB.reduce((a, g) => a + groupPerimFt(g), 0);
+  const widths = [...new Set(withB.map(g => leadOf(g).border))].sort((a,b) => a-b);
   return { v: lf * RATE.borderLf, lf, areas: withB.length,
            width: widths.length === 1 ? widths[0] : null };
 }
 function placementCost(){
-  const conc = S.items.filter(it => it.type === "patio" &&
-    (SURFACES.find(s => s.k === it.mat) || {}).kind === "concrete");
+  const conc = patioGroups().filter(g =>
+    (SURFACES.find(s => s.k === leadOf(g).mat) || {}).kind === "concrete");
   if (!conc.length) return null;
-  const totalSqft = conc.reduce((a,it) => a + sqft(it), 0);
+  const totalSqft = conc.reduce((a,g) => a + groupSqft(g), 0);
   const yards = totalSqft * (4/12) / 27;
   const trucks = Math.max(1, Math.ceil(yards / RATE.yardsPerTruck));
   const first = RATE.placeFirst + RATE.placeExtra * (trucks - 1);
-  const extraPours = conc.filter(it => isStamped(it.mat) && it.twoColour).length;
+  const extraPours = conc.filter(g => isStamped(leadOf(g).mat) && leadOf(g).twoColour).length;
   return { v: first + extraPours * RATE.placeFirst,
            pours: 1 + extraPours, trucks, yards, areas: conc.length };
 }
 function renderQuote(){
   const lines = [];
   let total = 0, kitchens = 0;
+  /* Walk the items so the quote reads in the order things were drawn, but
+     price a patio once, at its group's lead -- the other members of the group
+     are the same slab and have no line of their own. */
+  const byLead = new Map();
+  for (const g of patioGroups()) byLead.set(leadOf(g).id, g);
   S.items.forEach(it => {
     if (it.type === "kitchen"){ kitchens++; return; }
-    const p = priceItem(it); if (!p) return;
+    const p = it.type === "patio"
+      ? (byLead.has(it.id) ? priceGroup(byLead.get(it.id)) : null)
+      : priceItem(it);
+    if (!p) return;
     lines.push(`<div class="ql"><span>${p.label}<i>${p.detail}</i></span><b>${money(p.v)}</b></div>`);
     total += p.v;
   });
@@ -1152,8 +1359,21 @@ function hit(x,y){
   /* Follows the drawn shape, not its box, so a circle is not caught by a
      corner it does not have and the notch under an inward bow belongs to
      whatever is behind it. */
+  /* Cut-outs are tested first and on their own. A cut sits on top of the slab
+     it bit, so letting the slab answer for that ground would make the hole
+     impossible to pick up and move again -- and clicking into a hole must not
+     grab the slab around it either, because that ground is not slab any more. */
   for (let i = S.items.length-1; i >= 0; i--){
-    if (hitShape(S.items[i], x, y)) return S.items[i];
+    const it = S.items[i];
+    if (it.op === "cut" && hitShape(it, x, y)) return it;
+  }
+  const holes = S.items.filter(it => it.op === "cut").map(memberOf);
+  for (let i = S.items.length-1; i >= 0; i--){
+    const it = S.items[i];
+    if (it.op === "cut" || !hitShape(it, x, y)) continue;
+    if (it.type === "patio" && holes.length &&
+        !pointInRegion([x, y], [memberOf(it), ...holes])) continue;
+    return it;
   }
   return null;
 }
@@ -1331,6 +1551,12 @@ addEventListener("pointerup", () => {
     if (r.w > 18 && r.d > 18){
       const it = { id: uid++, x:r.x, y:r.y, w:r.w, d:r.d, type:S.tool };
       if (S.tool === "patio"){ it.type = "patio"; it.mat = "stamped"; it.pattern = "running"; }
+    else if (S.tool === "cutout"){
+      /* A cut-out is a patio with a hole where its material would be. Making
+         it a patio is what puts it in front of the grouping, which is the
+         only thing that knows which slab it bites into. */
+      it.type = "patio"; it.op = "cut";
+    }
       if (S.tool === "firepit"){ it.shape = "round"; it.d = it.w; }   // round is the common one
       if (S.tool === "oval"){
         /* An oval drawn almost square was meant to be a circle. 8% is wide
@@ -1404,7 +1630,10 @@ function syncSel(){
   const round = isRound(it);
   /* Shape only means something for a fire pit; surface only for hardscape. */
   document.getElementById("fldShape").style.display = isPatio ? "none" : "";
-  document.getElementById("fldMat").style.display = isPatio ? "" : "none";
+  /* A cut-out is a hole. It has no surface, no pattern, no border and no
+     saw cut, because there is nothing there to finish. */
+  const isCut = it.op === "cut";
+  document.getElementById("fldMat").style.display = isPatio && !isCut ? "" : "none";
   if (!isPatio) document.getElementById("selShape").value = it.shape || "round";
   /* Width and depth are the two axes of an oval; saying so beats leaving
      someone to work out why their circle has a "depth". */
@@ -1416,7 +1645,7 @@ function syncSel(){
     ? SURFACES.map(s => `<option value="${s.k}">${s.n}</option>`).join("")
     : "";
   if (isPatio) document.getElementById("selMat").value = it.mat;
-  const surf = SURFACES.find(s => s.k === it.mat);
+  const surf = isCut ? null : SURFACES.find(s => s.k === it.mat);
   const isPaver = isPatio && surf && surf.kind === "paver";
   ["fldUnit", "fldPattern", "fldBlend"].forEach(id =>
     document.getElementById(id).style.display = isPaver ? "" : "none");
@@ -1451,7 +1680,7 @@ function syncSel(){
     document.getElementById("selRot").value = String(it.rot || 0);
   }
   /* Concrete only — you do not acid stain a paver. */
-  const isConc = isPatio && surf && surf.kind === "concrete";
+  const isConc = isPatio && !isCut && surf && surf.kind === "concrete";
   document.getElementById("fldConc").style.display = isConc ? "" : "none";
   if (isConc){
     if (!it.ccolour) it.ccolour = "grey";
@@ -1493,7 +1722,7 @@ function syncSel(){
   document.getElementById("selW").value = ftin(it.w);
   document.getElementById("selD").value = ftin(it.d);
 
-  document.getElementById("fldBorder").style.display = isPatio ? "" : "none";
+  document.getElementById("fldBorder").style.display = isPatio && !isCut ? "" : "none";
   document.getElementById("selBorder").value = String(it.border || 0);
   document.getElementById("borderV").textContent = it.border
     ? it.border + " in · " + perimFtOf(it).toFixed(1) + " lf" : "none";
