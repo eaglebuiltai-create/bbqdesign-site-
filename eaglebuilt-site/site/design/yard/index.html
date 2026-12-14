@@ -300,8 +300,21 @@ input[type=text],select{width:100%;background:#070c15;border:1px solid var(--lin
           </select></div>
         <div class="field" id="fldMat"><label>Surface</label>
           <select id="selMat"></select></div>
+        <div class="field" id="fldUnit"><label>Paver size</label>
+          <select id="selUnit"></select></div>
         <div class="field" id="fldPattern"><label>Pattern</label>
           <select id="selPattern"></select></div>
+        <div class="row2" id="fldBlend">
+          <div class="field"><label>Colour blend</label>
+            <select id="selBlend"></select></div>
+          <div class="field"><label>Rotation</label>
+            <select id="selRot">
+              <option value="0">0&deg;</option>
+              <option value="15">15&deg;</option>
+              <option value="30">30&deg;</option>
+              <option value="45">45&deg;</option>
+            </select></div>
+        </div>
         <div class="field" id="fldFinish"><label>Decorative finish</label>
           <div class="presets">
             <button class="mini" id="fxStain">Acid stain +$5/sq ft</button>
@@ -381,6 +394,9 @@ import {
   outline, polyArea, polyPerim, curved, isRound, sqftOf, perimFtOf, CURVE_STEPS,
   hitShape, edgeLength, edgeMid, edgePoints
 } from "./yard-geometry.js";
+import {
+  UNITS, BLENDS, unitOf, blendOf, patternOf, patternsFor, layUnits, takeoff
+} from "./paver-patterns.js";
 
 const RATE = {
   concreteMin: 2500, paverMin: 2500,
@@ -399,14 +415,11 @@ const RATE = {
   access:   { machine:0, hand:2 },
   placeFirst: 600, placeExtra: 300, yardsPerTruck: 9,
   firepitMin: 3250, firepitLf: 150,
-  /* PLACEHOLDER -- John to confirm this one. Every other number in this table
-     came off a real job; this one did not, so it is the only figure here that
-     has not been proven against an invoice.
-     A border is not extra material: the square footage underneath is already
+  /* A border is not extra material: the square footage underneath is already
      in the field rate. What it costs is the extra labour -- a cut on both ends
-     of every unit in the course, and the screeding around it. $10 a foot is
-     the middle of the trade range, not an EagleBuilt number. */
-  borderLf: 10
+     of every unit in the course, and the screeding around it. John's number,
+     confirmed 2026-12-14. */
+  borderLf: 12
 };
 const SURFACES = [
   { k:"broom",     n:"Broom concrete, 1 colour",   kind:"concrete" },
@@ -415,11 +428,21 @@ const SURFACES = [
   { k:"standard",  n:"Pavers — standard",          kind:"paver" },
   { k:"premium",   n:"Pavers — premium",           kind:"paver" }
 ];
-const PATTERNS = [
-  { k:"running",     n:"Running bond" },
-  { k:"herringbone", n:"Herringbone" },
-  { k:"custom",      n:"Circle / custom" }
-];
+/* Which of John's three rate buckets each bond falls in. The buckets are his
+   -- running 0, herringbone +2, custom +3 -- and every bond has to land in
+   one of them rather than get a number of its own invented for it.
+     running, stack      axis-aligned, cuts only at the perimeter
+     herringbone 90, 45  a layout line struck, and far more edge cutting
+     ashlar              mixed sizes, every course decided on the ground
+   BASKET WEAVE IS THE ARGUABLE ONE. It is laid axis-aligned like a running
+   bond, which says bucket 0, but it needs the same care setting out as a
+   herringbone, which says bucket 2. It sits in 2 here, and on a 500 sq ft
+   patio that choice is worth $1,000 -- worth John settling. */
+const BOND_RATE = {
+  running: "running", stack: "running",
+  herring90: "herringbone", herring45: "herringbone",
+  basket: "herringbone", ashlar: "custom"
+};
 const ACCESS = [
   { k:"machine", n:"Machine access to the back" },
   { k:"hand",    n:"Hand-carried / tight access" }
@@ -565,6 +588,7 @@ function draw(){
     g.fillStyle = FILL[it.mat || it.type] || "#6E7681";
     g.globalAlpha = .92;
     shapePath(it); g.fill();
+    drawPavers(it);
     /* The band sits INSIDE the outline, which is where a soldier course
        actually goes. Stroking at twice the width and clipping to the shape
        throws away the outer half, so the inner half is exactly the band --
@@ -687,6 +711,48 @@ function cornerHandlePt(it, i){
   const off = r > 0.5 ? r : 14/Math.max(view.s, 1e-6);
   return [c[0] + d[0]*off, c[1] + d[1]*off];
 }
+/* How many units it is worth drawing. A 40 x 30 patio in 4x8 Holland is
+   about 11,000 once the field is generated big enough to survive rotation,
+   which is fine standing still and not fine sixty times a second. */
+const PAVER_CAP = 24000;
+
+/* The pattern, clipped to the shape. Clipping is what lets this file stay
+   ignorant of bowed edges and circles: the field is laid over the bounding
+   box and the shape itself decides what survives. */
+function drawPavers(it){
+  const surf = SURFACES.find(s => s.k === it.mat);
+  if (!surf || surf.kind !== "paver") return;
+  /* While something is being dragged the flat fill stands in. Laying eleven
+     thousand pavers between pointermove events makes the drag stutter, and a
+     pattern nobody can see mid-drag is worth less than a drag that moves. */
+  if (drag) return;
+  const cols = blendOf(it.blend).c;
+  const units = layUnits(it.pattern || "running", it.unit || "holland48",
+                         { x:it.x, y:it.y, w:it.w, d:it.d }, { rotation: it.rot || 0 });
+  if (units.length > PAVER_CAP) return;
+
+  g.save();
+  shapePath(it); g.clip();
+  /* Joints are drawn as the gap between units rather than as lines: inset
+     each face by half a joint and let the darker ground show through. */
+  const joint = 0.1875;                      // 3/16", a swept sand joint
+  const jx = Math.max(0.6, joint * view.s);  // never thinner than a pixel or it vanishes
+  for (const u of units){
+    g.fillStyle = cols[u.ci % cols.length];
+    if (u.rot){
+      g.save();
+      g.translate(X(u.x + u.w/2), Y(u.y + u.h/2));
+      g.rotate(u.rot);
+      g.fillRect(-u.w*view.s/2 + jx/2, -u.h*view.s/2 + jx/2,
+                 u.w*view.s - jx, u.h*view.s - jx);
+      g.restore();
+    } else {
+      g.fillRect(X(u.x) + jx/2, Y(u.y) + jx/2, u.w*view.s - jx, u.h*view.s - jx);
+    }
+  }
+  g.restore();
+}
+
 /* A chip of text that stays readable over any fill. */
 function chip(px, py, txt, accent){
   g.font = "600 11px ui-sans-serif,system-ui,-apple-system,sans-serif";
@@ -841,10 +907,16 @@ function priceItem(it){
                + (cut ? " · saw cut " + Math.round(cut) + " lf @ " + money(RATE.sawLf) : ""),
              v: base + cutCost, concrete:true, sqft:a };
   }
-  const rate = RATE.paver[it.mat] + RATE.paverPattern[it.pattern||"running"] + RATE.access[S.access];
+  const rate = RATE.paver[it.mat] + RATE.paverPattern[BOND_RATE[it.pattern] || "running"] + RATE.access[S.access];
   const base = Math.max(RATE.paverMin, a * rate);
-  return { label:surf.n, detail:Math.round(a) + " sq ft @ " + money(rate) + "/sq ft"
-             + (base > a*rate ? " · minimum" : ""), v: base };
+  const t = takeoff(it.pattern || "running", it.unit || "holland48", a);
+  return { label:surf.n + " — " + t.unit,
+           detail:Math.round(a) + " sq ft @ " + money(rate) + "/sq ft"
+             + (base > a*rate ? " · minimum" : "")
+             + " · " + t.order.toLocaleString() + " units to order ("
+             + t.net.toLocaleString() + " + " + Math.round(t.waste*100) + "% "
+             + t.pattern.toLowerCase() + ")",
+           v: base };
 }
 /* Placement is a mobilisation cost for the whole job. Every concrete area poured
    the same day shares one truck run and one pump, so it is computed once across
@@ -1224,11 +1296,26 @@ function syncSel(){
     : "";
   if (isPatio) document.getElementById("selMat").value = it.mat;
   const surf = SURFACES.find(s => s.k === it.mat);
-  document.getElementById("fldPattern").style.display =
-    (isPatio && surf && surf.kind === "paver") ? "" : "none";
-  document.getElementById("selPattern").innerHTML =
-    PATTERNS.map(p => `<option value="${p.k}">${p.n}</option>`).join("");
-  if (it.pattern) document.getElementById("selPattern").value = it.pattern;
+  const isPaver = isPatio && surf && surf.kind === "paver";
+  ["fldUnit", "fldPattern", "fldBlend"].forEach(id =>
+    document.getElementById(id).style.display = isPaver ? "" : "none");
+  if (isPaver){
+    if (!it.unit) it.unit = "holland48";
+    if (!it.blend) it.blend = "tanchar";
+    document.getElementById("selUnit").innerHTML =
+      UNITS.map(u => `<option value="${u.k}">${u.n}</option>`).join("");
+    document.getElementById("selUnit").value = it.unit;
+    /* The bonds this unit can actually be laid in, not all of them. */
+    const bonds = patternsFor(it.unit);
+    if (!bonds.some(b => b.k === it.pattern)) it.pattern = bonds[0].k;
+    document.getElementById("selPattern").innerHTML =
+      bonds.map(b => `<option value="${b.k}">${b.n}</option>`).join("");
+    document.getElementById("selPattern").value = it.pattern;
+    document.getElementById("selBlend").innerHTML =
+      BLENDS.map(b => `<option value="${b.k}">${b.n}</option>`).join("");
+    document.getElementById("selBlend").value = it.blend;
+    document.getElementById("selRot").value = String(it.rot || 0);
+  }
   /* Concrete only — you do not acid stain a paver. */
   const isConc = isPatio && surf && surf.kind === "concrete";
   document.getElementById("fldFinish").style.display = isConc ? "" : "none";
@@ -1308,7 +1395,21 @@ document.getElementById("selShape").onchange = e => {
 };
 document.getElementById("selPattern").onchange = e => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;
-  it.pattern = e.target.value; renderQuote();
+  it.pattern = e.target.value; renderQuote(); draw();
+};
+document.getElementById("selUnit").onchange = e => {
+  const it = S.items.find(i => i.id === S.sel); if (!it) return;
+  /* Changing the unit can invalidate the bond -- you cannot herringbone a
+     6x9 -- so syncSel picks the nearest one that can be laid. */
+  it.unit = e.target.value; syncSel(); renderQuote(); draw();
+};
+document.getElementById("selBlend").onchange = e => {
+  const it = S.items.find(i => i.id === S.sel); if (!it) return;
+  it.blend = e.target.value; draw();
+};
+document.getElementById("selRot").onchange = e => {
+  const it = S.items.find(i => i.id === S.sel); if (!it) return;
+  it.rot = Number(e.target.value) || 0; draw();
 };
 document.getElementById("selAccess").onchange = e => { S.access = e.target.value; renderQuote(); };
 ["selW","selD"].forEach(id => {
