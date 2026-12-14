@@ -69,8 +69,12 @@ aside{width:340px;flex:none;background:var(--panel);border-left:1px solid var(--
 .presets{display:flex;gap:6px;flex-wrap:wrap}
 .presets button{background:#111a29;border:1px solid var(--line2);color:var(--muted);
   border-radius:8px;padding:7px 11px;font-size:12.5px;cursor:pointer;font-family:inherit}
-.presets button:hover{border-color:#33507c;color:var(--txt)}
+.presets button:hover:not(:disabled){border-color:#33507c;color:var(--txt)}
 .presets button.on{background:var(--blue);border-color:var(--blue);color:#04101f;font-weight:700}
+/* On because the finish includes it, not because it was picked. It stays
+   lit -- the charge IS being made -- but it does not invite a click that
+   would do nothing. */
+.presets button:disabled{cursor:default;opacity:.8}
 .field{margin-bottom:9px}
 .field label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:4px}
 input[type=text],select{width:100%;background:#070c15;border:1px solid var(--line2);
@@ -1652,6 +1656,10 @@ document.getElementById("fxStain").onclick = () => {
 };
 document.getElementById("fxSeed").onclick = () => {
   const it = S.items.find(i => i.id === S.sel); if (!it) return;
+  /* Exposed aggregate IS the hand-seeded finish, so the $3 is already in
+     its rate. Toggling it moved nothing and left the button contradicting
+     the line it was charging. */
+  if (finishOf(it.mat).seeded) return;
   it.seed = !it.seed; renderQuote(); syncSel(); draw();
 };
 document.getElementById("selSaw").onchange = e => {
@@ -1748,7 +1756,18 @@ function syncSel(){
   }
   document.getElementById("fldFinish").style.display = isConc ? "" : "none";
   document.getElementById("fxStain").classList.toggle("on", !!it.stain);
-  document.getElementById("fxSeed").classList.toggle("on", !!it.seed);
+  /* The button reads the rate, not the flag. On Exposed aggregate the seed
+     is in the finish, so it shows on and locked and says which; everywhere
+     else it is the ordinary toggle. */
+  const seedBtn = document.getElementById("fxSeed");
+  const seedInFinish = isConc && !!finishOf(it.mat).seeded;
+  seedBtn.classList.toggle("on", seedInFinish || !!it.seed);
+  seedBtn.disabled = seedInFinish;
+  seedBtn.textContent = seedInFinish ? "Hand seed — in this finish"
+                                     : "Hand seed +$3/sq ft";
+  seedBtn.title = seedInFinish
+    ? "Exposed aggregate is the hand-seeded finish — the $3 is already in its rate."
+    : "";
   document.getElementById("fldSaw").style.display = isConc ? "" : "none";
   document.getElementById("selSaw").value = it.saw || "none";
   const cut = sawCutLf(it);
