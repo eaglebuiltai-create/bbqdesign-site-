@@ -576,11 +576,42 @@ for (const b of Object.values(BRANDS)) {
   const extra = BRAND_EXTRA[b.slug] ? BRAND_EXTRA[b.slug](recs) : null;
   const { jump, body } = listing(recs, { showBrand: false });
   const cats = [...new Set(recs.map(r => r.g[1].split(/[,&]/)[0].trim().toLowerCase()))];
-  const title = `${b.name} Cutout Dimensions — ${recs.length} Built-In Model${recs.length > 1 ? "s" : ""} | EagleBuilt`;
-  const desc = `${b.name} built-in cutout width, height and depth for ${recs.length} model${recs.length > 1 ? "s" : ""} (${cats.slice(0, 6).join(", ")}), with spec sheet links and verification dates.`;
+  /* NINE OF THE 25 TITLES RAN PAST 60 CHARACTERS and six descriptions past
+     160, so Google truncated the first and rewrote the second. The "|
+     EagleBuilt" suffix was most of it and bought nothing: Google appends
+     the site name itself. Both are built to fit now, and both carry the
+     count, which is what separates these from the brand tables that
+     outrank them.
+
+     The noun is read off the catalogue rather than assumed. "Blaze grill
+     cutout dimensions" is the search; "Perlick grill cutout dimensions" is
+     not, because Perlick makes no grills. Any grill at all earns "Grill" --
+     on Hestan that is 3 models of 55, but the grill is still what someone
+     typing the brand and "cutout" is after, and the description below
+     prints the real category mix. A catalogue with nothing but cold boxes
+     in it gets "Refrigerator"; anything else stays unqualified. */
+  const hasGrill = recs.some(r => r.category === "grill");
+  const COLD = new Set(["refrigerator", "ice maker", "wine cooler", "kegerator", "beverage center"]);
+  const allCold = recs.every(r => COLD.has(r.category));
+  const noun = hasGrill ? "Grill " : allCold ? "Refrigerator " : "";
+  const s = recs.length > 1 ? "s" : "";
+  const titleAt = built => `${b.name} ${noun}Cutout Dimensions — ${recs.length} ${built}Model${s}`;
+  /* "Built-In" is worth its width -- it is half the phrase people search --
+     so it is dropped only when the brand name is long enough to push the
+     title past what Google renders. */
+  let title = titleAt("Built-In ");
+  if (title.length > 60) title = titleAt("");
+  /* Drop categories until the description fits rather than letting Google
+     cut it mid-list. */
+  let desc = "";
+  for (let k = Math.min(5, cats.length); k >= 1; k--) {
+    desc = `Published cutout width, height and depth for ${recs.length} built-in ${b.name} model${s}: `
+         + `${cats.slice(0, k).join(", ")}. Spec sheet link and check date on every row.`;
+    if (desc.length <= 160) break;
+  }
   const ld = { "@context": "https://schema.org", "@graph": [
     crumbsLd([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts", "/dimensions/cutouts/"], [`${b.name} cutouts`, url]]),
-    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: `${b.name} cutout dimensions`, description: desc,
+    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: `${b.name} ${noun.toLowerCase()}cutout dimensions`, description: desc,
       about: { "@type": "Brand", name: b.name }, mainEntity: { "@id": ORIGIN + url + "#models" } },
     itemListLd(recs, `${b.name} built-in cutouts`, url),
     ...(extra ? [extra.ld] : []),
@@ -592,7 +623,7 @@ ${crumbsHtml([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts
 
 <div class="hero slim" style="padding:22px 0 14px">
   <div class="wrap">
-    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">${esc(b.name)} cutout dimensions</h1>
+    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">${esc(b.name)} ${noun.toLowerCase()}cutout dimensions</h1>
     <p style="margin:0;color:var(--muted);font-size:15px">${recs.length} ${esc(b.name)} built-in model${recs.length > 1 ? "s" : ""}, cutout W &times; H &times; D in inches. <b style="color:var(--txt)">Always confirm with the manufacturer's spec sheet before cutting.</b></p>
   </div>
 </div>
