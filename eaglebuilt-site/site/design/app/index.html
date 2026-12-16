@@ -8009,7 +8009,11 @@ function sendLead(){
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: payload.name, email: payload.email,
-            estimate: payload.estimate, design_link: payload.design_link,
+            /* payload.estimate is the project total. It belongs on John's lead
+               and on the conversion value, but not in the customer's own copy
+               while the build price is off the page. */
+            estimate: CONFIG.buildPriceOnSite ? payload.estimate : "",
+            design_link: payload.design_link,
             image: designShot()
           })
         }).catch(() => {});
