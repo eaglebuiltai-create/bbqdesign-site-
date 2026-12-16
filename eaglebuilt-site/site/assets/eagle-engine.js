@@ -2495,15 +2495,50 @@ function lay(seq, y, r, startAt) {
   return { mods, end: p };
 }
 
-function place(spec, packed) {
+/* A second island is a separate structure, so it is not part of the first
+   island's shape -- an L with a bar island across from it is still an L. It
+   rides as legs with their own role, which keeps all the packing, fitting and
+   length checking that already works for a leg, and only the geometry here has
+   to know the difference.
+
+   The gap between them is John's own published clearance: 36 inches minimum
+   behind the cook, 42 to 48 where guests walk through to reach seating. Two
+   islands is that case, so 48. Measured edge to edge, which puts the second
+   island's centreline a full depth plus the walkway away from the first. */
+const WALKWAY = 48;
+const SECOND = "island2";
+
+export function isSecondIsland(legN) {
+  return !!legN && legN.role === SECOND;
+}
+
+function placeSecond(pairs, mods) {
+  const seconds = pairs.filter(p => isSecondIsland(p.leg));
+  if (!seconds.length) return;
+  const y = DEPTH + WALKWAY;
+  for (const { p } of seconds) {
+    const run = lay(p.seq, y, 0, 0);
+    const ox = q32(run.end / 2);
+    run.mods.forEach(m => { m.x = q32(m.x - ox); mods.push(m); });
+  }
+}
+
+function place(spec, packedAll) {
+  /* Pair each leg with its packed run before splitting, so the second
+     island's modules cannot be laid out from the first island's sequence. */
+  const pairs = (spec.legs || []).map((leg, i) => ({ leg, p: packedAll[i] })).filter(x => x.p);
+  const primary = pairs.filter(x => !isSecondIsland(x.leg));
+  const packed = primary.map(x => x.p);
   const mods = [];
-  if (spec.shape === "straight") {
+  const done = (out) => { placeSecond(pairs, out); return out; };
+  if (!packed.length) { placeSecond(pairs, mods); return mods; }
+  if (spec.shape === "straight" || packed.length < 2) {
     const run = lay(packed[0].seq, 0, 0, 0);
     const ox = q32(run.end / 2);
     run.mods.forEach(m => { m.x = q32(m.x - ox); mods.push(m); });
-    return mods;
+    return done(mods);
   }
-  if (spec.shape === "ell") {
+  if (spec.shape === "ell" || packed.length < 3) {
     const main = lay(packed[0].seq, 0, 0, 0);
     const corner = { k: "corner24", x: q32(main.end + 12), y: 0, r: 0, u: "" };
     const right = main.end + 24;
@@ -2512,7 +2547,7 @@ function place(spec, packed) {
     const ox = q32(right / 2);
     const oy = q32(ret.end / 3);
     all.forEach(m => { m.x = q32(m.x - ox); m.y = q32(m.y - oy); mods.push(m); });
-    return mods;
+    return done(mods);
   }
   const main = lay(packed[0].seq, 0, 0, 0);
   const left = lay(packed[1].seq, DEPTH / 2, 270, DEPTH / 2);
@@ -2521,7 +2556,7 @@ function place(spec, packed) {
   const ox = q32(main.end / 2);
   const oy = q32(Math.max(left.end, right.end) / 3);
   all.forEach(m => { m.x = q32(m.x - ox); m.y = q32(m.y - oy); mods.push(m); });
-  return mods;
+  return done(mods);
 }
 
 export function encodeDesign(spec, mods) {
@@ -2552,8 +2587,12 @@ export function encodeDesign(spec, mods) {
     og: [],
     cu: [],
     /* Spec leg lengths, grill run first. The designer chip reads these so a
-       wider cabinet face under a narrow appliance cannot change the size. */
-    lg: (spec.legs || []).map(l => Math.round(l.lengthIn))
+       wider cabinet face under a narrow appliance cannot change the size.
+       The second island is left out on purpose: the chip reads "12' + 8'
+       return", and a separate island across the walkway is not a return of
+       the first one. Its length still reaches the designer through its
+       modules, which runs() groups on their own centreline. */
+    lg: (spec.legs || []).filter(l => !isSecondIsland(l)).map(l => Math.round(l.lengthIn))
   };
   return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
 }
@@ -2662,7 +2701,7 @@ export function validateSpec(input) {
   const rawLegs = Array.isArray(src.legs) ? src.legs.slice(0, 3) : [];
   if (!rawLegs.length) return { ok: false, message: CLARIFY };
   const legs = rawLegs.map(raw => leg(
-    ["grill", "bar", "left", "right", "main", "return"].includes(raw && raw.role) ? raw.role : "main",
+    ["grill", "bar", "left", "right", "main", "return", SECOND].includes(raw && raw.role) ? raw.role : "main",
     Math.round(Number(raw && (raw.lengthIn != null ? raw.lengthIn : raw.lengthFt && raw.lengthFt * 12)) || 0),
     Array.isArray(raw && raw.items) ? raw.items.map(id => String(id)).slice(0, 12) : [],
     Number(raw && raw.stools) || 0,
@@ -3116,6 +3155,92 @@ function applyBrand(spec, brand, grillIn, fresh) {
   }
 }
 
+/* A SECOND ISLAND.
+   Three people in the miss log asked for one, three different ways, and got
+   "I kept this layout" every time. The word "island" meant the island already
+   on screen, so "add an island" read as a new blank design, and guardWipe --
+   correctly -- refused to throw the real one away.
+
+   A second island is not a shape. An L with a bar island across from it is
+   still an L, so this does not touch spec.shape; it adds a leg with its own
+   role, which the packer, the fitter and the length checks already handle,
+   and which place() lays out across the walkway.
+
+   Length and contents are not parsed again here. The sentence is rewritten so
+   the second island is the only island in it, and handed to the parser that
+   already reads "8 ft bar island with a sink and three stools". Writing a
+   second parser is how the two drift apart. */
+
+export function wantsSecondIsland(text, prior) {
+  if (!prior || !(prior.legs || []).length) return false;
+  if (/\b(?:remove|delete|drop|get rid of)\b/.test(text)) return false;
+  /* "two islands" and "a second island" say it outright. */
+  if (/\b(?:two|2|a second|another|one more|an additional|a separate|a bar|a prep)\s+islands?\b/.test(text)) return true;
+  if (/\bsecond island\b|\bother island\b|\bislands\b/.test(text)) return true;
+  /* "across from that we need an island" -- a new island somewhere else. */
+  if (/\b(?:across from|opposite|facing|in front of|behind|next to|alongside)\b[^.]*\bisland\b/.test(text)) return true;
+  if (/\b(?:add|put|build|want|need)\b[^.]*\b(?:bar|prep|serving)\s+island\b/.test(text)) return true;
+  /* "add an island as well". Speech cleaning drops "as well", so the tell is
+     the article: with an island already on screen, "a island" or "an island"
+     can only mean a new one, while "the island" is a destination -- which is
+     what keeps "add a grill to the island" out of here. */
+  if (/\b(?:add|put|build|want|need|do)\b[^.]*\b(?:a|an|another|one more)\s+island\b/.test(text)) return true;
+  if (/\bisland\b/.test(text) && /\b(?:as well|too|also)\b/.test(text)) return true;
+  return false;
+}
+
+function hasSecondIsland(spec) {
+  return (spec && spec.legs || []).some(isSecondIsland);
+}
+
+/* The sentence with the "second" taken out of it, so the existing parser sees
+   a plain island description and reads its length and contents normally. */
+export function soleIslandSentence(text) {
+  return String(text || "")
+    .replace(/\b(?:i|we)\s+(?:want|need)\b/g, " ")
+    .replace(/\b(?:add|put in|build|give me)\b/g, " ")
+    .replace(/\b(?:two|2)\s+islands\b/g, " island ")
+    .replace(/\b(?:a|an|one more|another|second|2nd|additional|separate|extra)\s+island\b/g, " island ")
+    .replace(/\b(?:across from|opposite|facing|in front of|behind|next to|alongside)\b(?:\s+(?:that|it|the island))?/g, " ")
+    .replace(/\bas well\b|\btoo\b|\balso\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function secondIsland(text, prior) {
+  if (!wantsSecondIsland(text, prior)) return null;
+  const spec = cloneSpec(prior);
+  if (hasSecondIsland(spec)) {
+    return { clarify: "There are already two islands. Tell me what to change on the second one, or say remove the second island." };
+  }
+  const read = parseNew(soleIslandSentence(text));
+  const src = read && read.spec && (read.spec.legs || [])[0];
+  const built = leg(SECOND, (src && src.lengthIn) || 120, ((src && src.items) || []).slice(), (src && src.stools) || 0);
+  spec.legs.push(built);
+  spec.lastMentioned = "";
+  const what = (built.items || []).length
+    ? " It holds " + joinSpoken((built.items || []).map(id => theName(id))) + "."
+    : " It is empty so far \u2014 tell me what goes on it.";
+  /* brief, so finishResult reports the change rather than redescribing the
+     whole island as if it had just been drawn. */
+  return {
+    spec,
+    brief: true,
+    notes: ["Added a second island, about " + feet(built.lengthIn) + "." + what +
+      " It sits " + WALKWAY + " inches clear of the first, the walkway we leave where guests pass behind the cook."]
+  };
+}
+
+/* Taking it away again. */
+function dropSecondIsland(text, prior) {
+  if (!prior || !hasSecondIsland(prior)) return null;
+  if (!/\b(?:remove|delete|drop|get rid of|lose)\b[^.]*\b(?:second|2nd|other|bar|prep)\s+island\b/.test(text)
+    && !/\b(?:remove|delete|drop|get rid of)\b[^.]*\bisland\b/.test(text)) return null;
+  const spec = cloneSpec(prior);
+  spec.legs = spec.legs.filter(function (l) { return !isSecondIsland(l); });
+  return { spec, brief: true, notes: ["Removed the second island. The first one is unchanged."] };
+}
+
 export function interpret(text, current, opts) {
   const heard = hearBrand(normalize(text));
   /* Every other way of saying "remove" becomes "remove", the word the rules
@@ -3132,6 +3257,14 @@ export function interpret(text, current, opts) {
      the user just picked that tab. The iframe's default blaze does not. */
   const brand = heard.brand || sidebar || (!fresh && current && current.brand) || "";
   if (!t) return keepResult(prior, prior ? "I kept this layout. What should I change?" : CLARIFY);
+  const dropped2 = dropSecondIsland(t, prior);
+  if (dropped2) return guardWipe(prior, finishResult({ handled: true, ...dropped2 }, prior), t);
+  const second = secondIsland(t, prior);
+  if (second) {
+    if (second.clarify && !second.spec) return keepResult(prior, second.clarify);
+    applyBrand(second.spec, brand, heard.grillIn, false);
+    return finishResult({ handled: true, ...second }, prior);
+  }
   const change = refine(t, prior);
   if (change) {
     applyBrand(change.spec, brand, heard.grillIn, false);

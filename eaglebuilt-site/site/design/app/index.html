@@ -3711,10 +3711,19 @@ function islandLegLabel() {
     const inches = Math.max(0, run.len - corner);
     return Math.max(1, Math.round(inches / 12)) + "'";
   };
+  /* A return turns a corner off the main run, so it faces the other way. Two
+     runs facing the SAME way on different centrelines are not one island with
+     a return -- they are two islands across a walkway, and calling the second
+     one a return of the first reads as a single L that was never drawn. */
+  const centre = (run) => run.horiz ? run.mods[0].y : run.mods[0].x;
+  const detached = R.every(r => r.horiz === R[0].horiz)
+    && Math.abs(centre(R[0]) - centre(R[1])) > (S.depth || 32);
   const ordered = R.slice().sort((a, b) => (a.horiz === b.horiz ? 0 : a.horiz ? -1 : 1));
+  if (detached) return ordered.map(bare).join(" + ") + " islands";
   const returns = ordered.slice(1).map(bare);
   return bare(ordered[0]) + " + " + returns.join(" + ") + (returns.length > 1 ? " returns" : " return");
 }
+
 
 
 function fitEl(){

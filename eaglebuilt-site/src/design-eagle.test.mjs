@@ -2288,3 +2288,67 @@ describe("john's tabletop oven and wok lines", () => {
     assert.equal(step.spec.legs[0].lengthIn, 144);
   });
 });
+
+describe("a second island", () => {
+  const base = () => interpret("straight island 12 ft with a grill and a fridge").spec;
+
+  test("the three phrasings from the miss log all build one", () => {
+    /* Every one of these was answered with "I kept this layout" in the live
+       log, by someone who then rephrased and was refused again. */
+    for (const said of [
+      "Across from that we need an island",
+      "I want two islands",
+      "Add an island as well"
+    ]) {
+      const r = interpret(said, base());
+      const roles = r.spec.legs.map(l => l.role);
+      assert.ok(roles.includes("island2"), said + " did not add a second island");
+      assert.equal(roles.filter(x => x === "island2").length, 1);
+      assert.match(r.reply, /second island/i);
+    }
+  });
+
+  test("it reads the length and the contents off the same sentence", () => {
+    const r = interpret("add a 8 ft bar island with a sink", base());
+    const second = r.spec.legs.find(l => l.role === "island2");
+    assert.equal(second.lengthIn, 96);
+    assert.deepEqual(second.items, ["sink"]);
+  });
+
+  test("it sits a walkway clear of the first, not on top of it", () => {
+    const r = interpret("add a bar island with a sink", base());
+    const ys = decodeDesign(r.code).m.map(m => Math.round(m[2] / 32));
+    /* 32 inch island plus the 48 inch walkway John publishes for a route
+       guests walk through: centreline to centreline is 80. */
+    assert.ok(ys.some(y => y === 0), "first island is not on the baseline");
+    assert.ok(ys.some(y => y === 80), "second island is not across the walkway");
+  });
+
+  test("the first island keeps everything it had", () => {
+    const before = base();
+    const r = interpret("I want two islands", before);
+    const main = r.spec.legs.find(l => l.role === "main");
+    assert.deepEqual(main.items, before.legs[0].items);
+    assert.equal(main.lengthIn, before.legs[0].lengthIn);
+  });
+
+  test("asking twice does not stack islands", () => {
+    const one = interpret("add a bar island", base()).spec;
+    const two = interpret("add another island", one);
+    assert.equal((two.spec || one).legs.filter(l => l.role === "island2").length, 1);
+    assert.match(two.reply, /already two islands/i);
+  });
+
+  test("removing the second island leaves the first alone", () => {
+    const two = interpret("add a 8 ft bar island with a sink", base()).spec;
+    const r = interpret("remove the second island", two);
+    assert.equal(r.spec.legs.filter(l => l.role === "island2").length, 0);
+    assert.equal(r.spec.legs.length, 1);
+    assert.deepEqual(r.spec.legs[0].items, ["grill", "fridge"]);
+  });
+
+  test("a second island is refused when there is no first one", () => {
+    const r = interpret("I want two islands", null);
+    assert.ok(!(r.spec && r.spec.legs || []).some(l => l.role === "island2"));
+  });
+});
