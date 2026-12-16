@@ -821,8 +821,8 @@ body[data-eagle="1"] .slotstrip .sfinish{display:none !important}
       <button type="button" data-ebs="quick">Build one for me in 4 taps</button>
       <button type="button" data-ebs="blank">Start from scratch</button>
     </div>
-    <p class="ebsFine">Prices are budget estimates for the equipment shown. The island build is
-      priced against your own site and comes with your proposal.</p>
+    <p class="ebsFine" id="ebsFine">Every layout is built to the cutouts the manufacturer publishes.
+      Your budget is priced against your own site and comes with your proposal.</p>
   </div>
   <button type="button" class="ebsX" data-ebs="close" aria-label="Close" hidden>&times;</button>
 </div>
@@ -1458,7 +1458,7 @@ window.EB_SAMPLES = [
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h16v13H7l-3 3z"/></svg>
           Get My Free Quote
         </button></div>
-        <div class="qnote">Budgetary estimate only. Final pricing depends on site conditions, utility runs, permits and material availability. An EagleBuilt specialist confirms every quote.</div>
+        <div class="qnote" id="qnote">Budgetary estimate only. Final pricing depends on site conditions, utility runs, permits and material availability. An EagleBuilt specialist confirms every quote.</div>
       </div>
     </aside>
 
@@ -1656,6 +1656,19 @@ const CONFIG = {
      shown, "project minus equipment" is the build figure in one subtraction, so
      there is no version of this where the combined total stays up. */
   buildPriceOnSite: false,
+  /* AND THEN THE EQUIPMENT PRICE WENT TOO. John, 2026-12-16, after a second
+     consultation: a clean lead in the door in the Sacramento region matters
+     more than the instant number, and any price on the page is a price that
+     can scare somebody off before he gets to speak to them.
+
+     With both switches off the designer stops being an estimating tool and
+     becomes a design-and-spec tool: it still lays the island out, checks every
+     cutout fits, and produces the bay schedule. It just does not cost it. The
+     schedule behind it is untouched and still arrives with the lead.
+
+     Independent of buildPriceOnSite on purpose, so either can come back on its
+     own without the other. */
+  equipmentPriceOnSite: false,
   counterHeight: 36,      // finished counter height (in)
   counterThk: 3,          // poured concrete slab thickness (in). The fridge sets the
                           // underside — 34 to 34.5" clear — and 3" of concrete on top
@@ -2854,7 +2867,7 @@ function renderBrand(){
   $("#brandNote").innerHTML = b.k === "structure"
     ? `<div class="bnote">Brand-neutral masonry. Stretchable runs price by the running foot.</div>`
     : `<div class="bnote"><b style="color:#8DA0B8">${b.n}</b> \u00b7 ${b.tier} tier \u00b7 ${b.items.length} components.
-       Blaze prices are manufacturer MSRP. Every other brand is priced by quote. Cutouts are the manufacturer's published framing sizes.</div>`;
+       ${CONFIG.equipmentPriceOnSite ? "Blaze prices are manufacturer MSRP. Every other brand is priced by quote. " : ""}Cutouts are the manufacturer's published framing sizes.</div>`;
 
   $("#catalog").innerHTML = keys.map(g => `
     <div class="grp"><h4>${g}</h4>
@@ -2866,7 +2879,8 @@ function renderBrand(){
             : i.sits ? frac(i.cw) + "&quot; \u00d7 " + frac(i.cd) + "&quot; footprint \u00b7 " + i.note
             : i.own ? i.note
             : "cutout " + frac(i.cw) + "&quot;" + (i.ch ? " \u00d7 " + frac(i.ch) + "&quot;" : "") + " \u00b7 " + i.note}</span></div>
-          <div class="pr">${i.flex ? money(i.pf) + "<span style='color:#5F7391;font-weight:600'>/ft</span>"
+          <div class="pr">${!CONFIG.equipmentPriceOnSite ? ""
+            : i.flex ? money(i.pf) + "<span style='color:#5F7391;font-weight:600'>/ft</span>"
             : i.filler ? "<span style='color:#5F7391;font-weight:600;font-size:10.5px'>in build</span>"
             : (i.sits || i.own) ? "<span style='color:#5F7391;font-weight:600;font-size:10.5px'>by owner</span>"
             : i.quote ? "<span style='color:#E7C89A;font-weight:700;font-size:11px'>Quote add</span>"
@@ -5330,21 +5344,36 @@ function scopeNote(note){
   return /^\d+$/.test(s) ? "\u00d7" + s : s;
 }
 
+/* The two standing notes describe what the panel is showing. With nothing
+   priced they would be describing a budget figure that is not there. */
+function syncPriceNotes(){
+  const q = $("#qnote");
+  if (q) q.textContent = (CONFIG.equipmentPriceOnSite || CONFIG.buildPriceOnSite)
+    ? "Budgetary estimate only. Final pricing depends on site conditions, utility runs, permits and material availability. An EagleBuilt specialist confirms every quote."
+    : "Your design and its cutouts, checked and ready to build. Pricing comes back with your itemized proposal, usually within one business day \u2014 final pricing follows a site visit.";
+}
+
 function renderQuote(){
   const q = priceIt();
   const host = $("#qlines");
   const showEq = S.qtab !== "build";
 
   if (!S.mods.length){
-    host.innerHTML = '<div class="ql" style="justify-content:center;padding:14px 0;color:#5F7391">Add components to see your estimate</div>';
+    host.innerHTML = '<div class="ql" style="justify-content:center;padding:14px 0;color:#5F7391">' +
+      (CONFIG.equipmentPriceOnSite || CONFIG.buildPriceOnSite
+        ? "Add components to see your estimate"
+        : "Add components to build your island") + "</div>";
   } else if (showEq){
+    const eqV = (v) => CONFIG.equipmentPriceOnSite ? money(v) : '<span style="color:#5F7391">\u2713</span>';
     host.innerHTML = (q.eq.length
-      ? q.eq.map(l => `<div class="ql"><span>${l.l}<br><i class="sku">${l.brand} \u00b7 ${l.sku}</i></span><b>${money(l.v)}</b></div>`).join("")
+      ? q.eq.map(l => `<div class="ql"><span>${l.l}<br><i class="sku">${l.brand} \u00b7 ${l.sku}</i></span><b>${eqV(l.v)}</b></div>`).join("")
       : '<div class="ql" style="color:#5F7391">No equipment yet</div>') +
       (q.quotes || []).map(l => `<div class="ql" style="color:#E7C89A"><span>${l.l}<br><i class="sku">${l.brand} · ${l.sku}</i></span><b>Quote add</b></div>`).join("") +
       q.owned.map(n => `<div class="ql" style="color:#8DA0B8"><span>${n}<br><i class="sku">customer supplies · still framed and set</i></span><b style="color:#5F7391;font-weight:700">by owner</b></div>`).join("") +
-      `<div class="ql sub"><span>Equipment subtotal</span><b>${money(q.eqSub)}</b></div>` +
-      `<div class="ql"><span>Freight &amp; set (${Math.round(CONFIG.freightPct*100)}%)</span><b>${money(q.eqFreight)}</b></div>`;
+      (CONFIG.equipmentPriceOnSite
+        ? `<div class="ql sub"><span>Equipment subtotal</span><b>${money(q.eqSub)}</b></div>` +
+          `<div class="ql"><span>Freight &amp; set (${Math.round(CONFIG.freightPct*100)}%)</span><b>${money(q.eqFreight)}</b></div>`
+        : `<div class="ql sub"><span style="color:#5F7391">Freight and set included</span><b style="color:#5F7391">\u2713</b></div>`);
   } else if (CONFIG.buildPriceOnSite){
     host.innerHTML = (q.build.length
       ? q.build.map(l => `<div class="ql"><span>${l.l}${l.note ? `<br><i class="sku">${l.note}</i>` : ""}</span><b>${money(l.v)}</b></div>`).join("")
@@ -5362,14 +5391,19 @@ function renderQuote(){
       `<div class="ql sub"><span style="color:#5F7391">Labor included in the build</span><b style="color:#5F7391">\u2713</b></div>` +
       (q.unpriced ? `<div class="ql" style="color:#E7C89A"><span>${q.unpriced} countertop</span><b>quoted with the build</b></div>` : "");
   }
-  const moneyHere = showEq || CONFIG.buildPriceOnSite;
-  $("#qlabel").textContent = showEq ? "Equipment Total"
+  const moneyHere = showEq ? CONFIG.equipmentPriceOnSite : CONFIG.buildPriceOnSite;
+  $("#qlabel").textContent = showEq
+    ? (CONFIG.equipmentPriceOnSite ? "Equipment Total" : "Equipment")
     : CONFIG.buildPriceOnSite ? "Island Build Total" : "Island Build";
   const tot = $("#qtotal");
-  tot.textContent = moneyHere ? money(showEq ? q.eqTotal : q.bTotal) : "Priced for your site";
+  tot.textContent = moneyHere ? money(showEq ? q.eqTotal : q.bTotal)
+    : showEq ? "With your proposal" : "Priced for your site";
   /* 25px is sized for "$8,795", not for a sentence. */
   tot.style.fontSize = moneyHere ? "" : "15px";
   $("#qboth").innerHTML = !S.mods.length ? ""
+    : !CONFIG.equipmentPriceOnSite
+      ? `<div>Pieces<b>${S.mods.length}</b></div>` +
+        `<div style="background:#132033;border-color:#2E4A73">Your quote<b style="color:#7FC4FF">Within 1 business day</b></div>`
     : CONFIG.buildPriceOnSite
       ? `<div>Equipment<b>${money(q.eqTotal)}</b></div><div>Island build<b>${money(q.bTotal)}</b></div>` +
         `<div style="background:#132033;border-color:#2E4A73">Project<b style="color:#7FC4FF">${money(q.total)}</b></div>`
@@ -5377,6 +5411,7 @@ function renderQuote(){
         `<div style="background:#132033;border-color:#2E4A73">Island build<b style="color:#7FC4FF">In your quote</b></div>`;
   $$("#qtabs button").forEach(b => b.classList.toggle("on", (b.dataset.q === "eq") === showEq));
 
+  syncPriceNotes();
   if (window.EagleReady) EagleOne.update();
   const w = warnings();
   $("#warns").innerHTML = w.length
@@ -5694,7 +5729,7 @@ function syncSelBar(){
     const opts = underOptions(sel);
     $("#underSel").innerHTML =
       `<option value="">— open / veneer only —</option>` +
-      opts.map(b => `<option value="${b.k}">${b.n} · ${money(b.p)}</option>`).join("") +
+      opts.map(b => `<option value="${b.k}">${b.n}${CONFIG.equipmentPriceOnSite ? " · " + money(b.p) : ""}</option>`).join("") +
       BASES.filter(b => b.ch > room + 0.01)
         .map(b => `<option value="${b.k}" style="color:#E7C89A">${b.n} — too tall (${b.ch}&quot;)</option>`).join("");
     $("#underSel").value = sel.u || "";
@@ -6242,6 +6277,15 @@ const EagleOne = (() => {
        { l:"Back", fn:acts.back }]),
     cost: () => {
       const q = priceIt();
+      if (!CONFIG.equipmentPriceOnSite && !CONFIG.buildPriceOnSite) return say(
+        `<span class="eyebrow">What it costs</span>
+         Two quotes: the appliances, and the island that carries them. John prices both against
+         your own yard &mdash; access, utility runs, what the ground is doing &mdash; and talks you
+         through where the money goes and what you can move. Send the design over and he comes back
+         with an itemized budget, usually within one business day.`,
+        [{ l:"Get my quote", cls:"go", fn:acts.quote },
+         { l:"Show value brands", fn:() => acts.brand("blaze") },
+         { l:"Show luxury brands", fn:() => acts.brand("lynx") }, { l:"Back", fn:acts.back }]);
       say(`<span class="eyebrow">Where the money goes</span>
         Two quotes. <b>Equipment ${money(q.eqTotal)}</b> &mdash; the appliances themselves.
         ${CONFIG.buildPriceOnSite
@@ -6330,7 +6374,9 @@ const EagleOne = (() => {
        ${CONFIG.buildPriceOnSite
          ? `<b>${money(q.eqTotal)}</b> equipment + <b>${money(q.bTotal)}</b> build =
             <b style="color:#7FC4FF">${money(q.total)}</b>.`
-         : `<b>${money(q.eqTotal)}</b> in equipment, and the build priced for your site.`}`,
+         : CONFIG.equipmentPriceOnSite
+           ? `<b>${money(q.eqTotal)}</b> in equipment, and the build priced for your site.`
+           : `Send it over and John comes back with the budget, usually within one business day.`}`,
       [{ l:"Get my quote", cls:"go", fn:acts.quote },
        { l:"What's this cost?", fn:() => acts.topic("cost") }].concat(ask));
   }
@@ -6867,7 +6913,9 @@ const QuickBuild = (() => {
            <div class="qbOpts">` +
         ["value", "premium", "luxury"].map(t => {
           const K = KITS[t];
-          return opt(`<span>${K.n} · ${K.who}<small>${K.line} · grill from ${BYKEY[K.grill].p == null ? "quote" : money(BYKEY[K.grill].p)}</small></span>`,
+          return opt(`<span>${K.n} · ${K.who}<small>${K.line}${CONFIG.equipmentPriceOnSite
+            ? " · grill from " + (BYKEY[K.grill].p == null ? "quote" : money(BYKEY[K.grill].p))
+            : ""}</small></span>`,
             A.tier === t, `data-tier="${t}"`);
         }).join("") + `</div>`;
     }
@@ -6909,7 +6957,9 @@ const QuickBuild = (() => {
           ? `<div class="tot"><span>${ftin(last.got)} ${shapeName} island</span><b>${money(q.total)}</b></div>
              <div class="split">Equipment ${money(q.eqTotal)} · Build ${money(q.bTotal)} · estimate</div>`
           : `<div class="tot"><span>${ftin(last.got)} ${shapeName} island</span><b>${S.mods.length} bays</b></div>
-             <div class="split">Equipment ${money(q.eqTotal)} · build priced for your site</div>`}
+             <div class="split">${CONFIG.equipmentPriceOnSite
+               ? `Equipment ${money(q.eqTotal)} · build priced for your site`
+               : `Every cutout checked · your budget comes from John`}</div>`}
         ${over ? `<div class="note">Everything you picked needs about ${ftin(last.got)}, so I built it at that length.</div>` : ""}
         <button type="button" class="go" id="qbQuote">Get my firm quote</button>
         <div class="links">
@@ -7585,10 +7635,16 @@ function specText(){
   L.push("");
   L.push("QUOTE 1 OF 2 - EQUIPMENT");
   L.push("-".repeat(64));
-  q.eq.forEach(l => L.push("  " + (l.brand + " " + l.sku).padEnd(46) + money(l.v).padStart(10)));
-  L.push("  " + "Equipment subtotal".padEnd(46) + money(q.eqSub).padStart(10));
-  L.push("  " + ("Freight & set (" + Math.round(CONFIG.freightPct*100) + "%)").padEnd(46) + money(q.eqFreight).padStart(10));
-  L.push("  " + "EQUIPMENT TOTAL".padEnd(46) + money(q.eqTotal).padStart(10));
+  q.eq.forEach(l => L.push("  " + (l.brand + " " + l.sku).padEnd(46) +
+    (CONFIG.equipmentPriceOnSite ? money(l.v) : "included").padStart(10)));
+  if (CONFIG.equipmentPriceOnSite){
+    L.push("  " + "Equipment subtotal".padEnd(46) + money(q.eqSub).padStart(10));
+    L.push("  " + ("Freight & set (" + Math.round(CONFIG.freightPct*100) + "%)").padEnd(46) + money(q.eqFreight).padStart(10));
+    L.push("  " + "EQUIPMENT TOTAL".padEnd(46) + money(q.eqTotal).padStart(10));
+  } else {
+    L.push("  " + "EQUIPMENT".padEnd(46) + "quoted".padStart(10));
+    L.push("  (freight and set included; quoted with your proposal)");
+  }
   (q.quotes || []).forEach(l => L.push("  " + (l.brand + " " + l.sku).padEnd(46) + "Quote add"));
   L.push("");
   L.push("QUOTE 2 OF 2 - ISLAND CONSTRUCTION");
@@ -7872,7 +7928,9 @@ function openModal(){
     `<div class="ql"><span>Components</span><b>${S.mods.length} pieces</b></div>` +
     `<div class="ql"><span>Countertop</span><b>${COUNTERS.find(c=>c.k===S.counter).n}</b></div>` +
     `<div class="ql"><span>Finish</span><b>${FINISHES.find(f=>f.k===S.finish).n}</b></div>` +
-    `<div class="ql sub"><span>Equipment</span><b>${money(q.eqTotal)}</b></div>` +
+    (CONFIG.equipmentPriceOnSite
+      ? `<div class="ql sub"><span>Equipment</span><b>${money(q.eqTotal)}</b></div>`
+      : `<div class="ql sub"><span style="color:#7FC4FF">Equipment</span><b style="color:#7FC4FF">With your quote</b></div>`) +
     (CONFIG.buildPriceOnSite
       ? `<div class="ql"><span>Island build</span><b>${money(q.bTotal)}</b></div>` +
         `<div class="ql"><span style="color:#7FC4FF">Project total</span><b style="color:#7FC4FF">${money(q.total)}</b></div>`
@@ -8966,7 +9024,8 @@ function renderSheet(){
   const cur = EQ.mode === "swap" && EQ.target ? EQ.target.k : "";
   $("#eqList").innerHTML = items.length ? items.map(i => {
     const width = i.flex ? "stretches to fit" : inchLabel(i.w) + " of island";
-    const price = i.flex ? (i.pf ? money(i.pf) + "/ft" : "") : (i.p ? money(i.p) : "no charge");
+    const price = !CONFIG.equipmentPriceOnSite ? ""
+      : i.flex ? (i.pf ? money(i.pf) + "/ft" : "") : (i.p ? money(i.p) : "no charge");
     return '<button type="button" class="eqitem' + (i.k === cur ? " cur" : "") + '" data-item="' + i.k + '">' +
       (i.brand !== "structure" ? '<span class="ebr">' + i.brandName + " \u00b7 " + i.tier + "</span>" : "") +
       "<b>" + i.n + "</b>" + '<span class="ew">' + width + "</span>" +
@@ -9408,7 +9467,9 @@ let LOGO_DATA = "";
         (f.names.length > shown.length ? "<li>and " + (f.names.length - shown.length) + " more</li>" : "");
       card.querySelector("[data-price]").innerHTML = CONFIG.buildPriceOnSite
         ? money(f.total) + "<small>equipment + construction</small>"
-        : money(f.eqTotal) + "<small>equipment \u00b7 build quoted</small>";
+        : CONFIG.equipmentPriceOnSite
+          ? money(f.eqTotal) + "<small>equipment \u00b7 build quoted</small>"
+          : f.names.length + "<small>named pieces \u00b7 quoted for you</small>";
     });
   }
   /* "Continue my island": the visitor's own design as the first card, with its
@@ -9448,7 +9509,9 @@ let LOGO_DATA = "";
         (named.length > 4 ? "<li>and " + (named.length - 4) + " more</li>" : "") + "</ul>" +
       '<div class="ebsFoot"><div class="ebsPrice">' + (CONFIG.buildPriceOnSite
         ? money(q.total) + "<small>equipment + construction</small>"
-        : money(q.eqTotal) + "<small>equipment \u00b7 build quoted</small>") + "</div>" +
+        : CONFIG.equipmentPriceOnSite
+          ? money(q.eqTotal) + "<small>equipment \u00b7 build quoted</small>"
+          : named.length + "<small>named pieces \u00b7 quoted for you</small>") + "</div>" +
       '<span class="ebsGo">Continue</span></div></div>';
     head.textContent = "Welcome back. Pick up where you left off, or start from one of ours";
     /* Adding a card at the front of a scrolled row keeps the old scroll, which
