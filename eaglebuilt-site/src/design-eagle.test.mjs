@@ -2069,8 +2069,16 @@ describe("hold to talk", () => {
     assert.equal(usableTranscript(""), "");
     assert.equal(usableTranscript("[music]"), "");
     assert.equal(usableTranscript("[outro jingle]"), "");
-    assert.equal(usableTranscript("grill"), "");
+    assert.equal(usableTranscript("um"), "");
+    assert.equal(usableTranscript("uh"), "");
+    assert.equal(usableTranscript("okay"), "");
     assert.equal(usableTranscript("um add a grill"), "um add a grill");
+    /* One word is a command. The engine builds from each of these, so the
+       filter must not be what stops them reaching it. */
+    assert.equal(usableTranscript("grill"), "grill");
+    assert.equal(usableTranscript("L-shape"), "L-shape");
+    assert.equal(usableTranscript("fridge"), "fridge");
+    assert.equal(usableTranscript("[music] sink"), "sink");
   });
 
   test("iPhone Safari records for Scribe instead of webkit speech", () => {

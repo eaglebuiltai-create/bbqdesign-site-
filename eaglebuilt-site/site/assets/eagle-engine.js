@@ -2994,12 +2994,22 @@ export function holdLongEnough(ms) {
   return Number(ms) >= 300;
 }
 
-/* Bracketed non-speech tags and one-word scraps are not a design request. */
+/* Bracketed non-speech tags are not a design request, and neither is a single
+   filler word off a hot mic. Anything else, one word included, is: "L-shape"
+   and "grill" both build, and a word the engine does not know is answered with
+   a question rather than a guess. */
+const FILLER = new Set([
+  "um", "uh", "umm", "uhh", "erm", "er", "ah", "oh", "mm", "mmm", "hmm", "huh",
+  "okay", "ok", "yeah", "yep", "yes", "no", "nope", "hi", "hello", "hey",
+  "thanks", "thank", "please", "so", "and", "but", "the", "a"
+]);
+
 export function usableTranscript(text) {
   const raw = String(text || "").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
   if (!raw) return "";
   const words = raw.split(" ").filter(word => /[a-z0-9]/i.test(word));
-  if (words.length < 2) return "";
+  if (!words.length) return "";
+  if (words.length === 1 && FILLER.has(words[0].toLowerCase().replace(/[^a-z0-9]/g, ""))) return "";
   return words.join(" ");
 }
 
