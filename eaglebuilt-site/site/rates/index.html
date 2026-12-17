@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Price list — EagleBuilt</title>
+<!--
+  John's price list. Not linked from anywhere and noindex, but that is tidiness,
+  not security: the gate is the designer key, checked by the Worker on write.
+  Reads are open because the designer computes quotes in the browser, so these
+  numbers are already in the page it serves.
+
+  The key is kept in this browser's localStorage so he unlocks once per device,
+  the same way saved designs work. It is never put in a URL.
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0B1220; color:#E6EDF5; font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         padding:24px 16px 80px; }
+  .wrap { max-width:720px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:-.01em; }
+  .sub { color:#8FA3BC; font-size:14px; margin:0 0 24px; }
+  fieldset { border:1px solid #1E2C44; border-radius:12px; margin:0 0 18px; padding:14px 16px 18px; }
+  legend { color:#9FB4D0; font-size:12px; text-transform:uppercase; letter-spacing:.08em; padding:0 6px; }
+  .row { display:flex; align-items:center; gap:12px; padding:7px 0; }
+  .row label { flex:1; font-size:15px; }
+  .row small { display:block; color:#6F849E; font-size:12px; line-height:1.35; }
+  .row input { width:120px; background:#111B2D; border:1px solid #27374F; color:#E6EDF5;
+               border-radius:8px; padding:9px 10px; font:inherit; text-align:right; }
+  .row input:focus { outline:2px solid #3E6CB5; outline-offset:1px; }
+  .row .pre { color:#6F849E; font-size:14px; width:14px; text-align:right; }
+  .row .post { color:#6F849E; font-size:13px; width:52px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#0E1829; border-top:1px solid #1E2C44;
+         padding:12px 16px calc(12px + env(safe-area-inset-bottom)); display:flex; gap:12px; align-items:center; }
+  .bar .grow { flex:1; font-size:13px; color:#8FA3BC; }
+  button { background:#2B5FA8; color:#fff; border:0; border-radius:9px; padding:11px 18px; font:inherit;
+           font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:#1A2740; }
+  .note { background:#111B2D; border:1px solid #27374F; color:#E6EDF5; border-radius:8px;
+          padding:9px 10px; font:inherit; width:100%; margin-top:4px; }
+  .msg { font-size:14px; padding:10px 12px; border-radius:9px; margin:0 0 18px; display:none; }
+  .msg.err { display:block; background:#3A1420; border:1px solid #6B2338; color:#FFC9D4; }
+  .msg.ok  { display:block; background:#10281C; border:1px solid #1F5438; color:#B6F0CE; }
+  .gate { max-width:420px; }
+  .gate input { width:100%; text-align:left; margin:8px 0 14px; }
+  .curve { margin:0; border-collapse:collapse; width:100%; font-size:14px; }
+  .curve th, .curve td { text-align:right; padding:5px 8px; border-bottom:1px solid #18243A; }
+  .curve th:first-child, .curve td:first-child { text-align:left; color:#8FA3BC; }
+  .curve th { color:#9FB4D0; font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="gate" class="gate" hidden>
+  <h1>Price list</h1>
+  <p class="sub">Your designer key unlocks this. It stays on this device.</p>
+  <div id="gateMsg" class="msg"></div>
+  <input id="key" type="password" autocomplete="off" placeholder="Designer key" spellcheck="false">
+  <button id="unlock">Unlock</button>
+</div>
+
+<div id="app" hidden>
+  <h1>Price list</h1>
+  <p class="sub" id="status">Loading…</p>
+  <div id="msg" class="msg"></div>
+
+  <fieldset>
+    <legend>What the island costs to build</legend>
+    <div id="frames"></div>
+    <p class="sub" style="margin:14px 0 8px">Where the curve lands, with nothing added:</p>
+    <table class="curve"><thead><tr><th>Island</th><th>CMU</th><th>per ft</th><th>Steel stud</th><th>per ft</th></tr></thead>
+      <tbody id="curve"></tbody></table>
+  </fieldset>
+
+  <fieldset>
+    <legend>Bar, per linear foot of bar</legend>
+    <div id="bars"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Finish, electrical, plumbing and the installs</legend>
+    <div id="extras"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Shape</legend>
+    <div id="shapes"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Why</legend>
+    <div class="row"><label for="noteBox">A line for your own records<small>Saved with the change, so next year you can see why a rate moved. The previous price list is kept too.</small></label></div>
+    <input id="noteBox" class="note" maxlength="300" placeholder="e.g. block went up, or after the Henderson job">
+  </fieldset>
+</div>
+
+</div>
+
+<div class="bar" id="bar" hidden>
+  <span class="grow" id="dirty">No changes yet</span>
+  <button class="ghost" id="revert" disabled>Undo changes</button>
+  <button id="save" disabled>Save</button>
+</div>
+
+<script>
+(function(){
+  const $ = (s) => document.querySelector(s);
+  const KEYSTORE = "eb.designer.key";
+  let KEY = "";
+  let current = null;   /* what is saved */
+  let baked = null;     /* the designer's built-in numbers, for "not set" hints */
+  /* Set when the saved list could not be read. The fields still fill in from
+     the built-in numbers so the page is readable, but saving is refused: a
+     save would write over a price list nobody has seen. */
+  let readFailed = false;
+
+  /* Every field, in the order it appears. min/max mirror the Worker's own
+     checks, so a bad number is caught before it is sent as well as after. */
+  const FIELDS = {
+    frames: [
+      { path:"frames.cmu.setup", label:"CMU — setup per island", pre:"$", post:"", min:0, max:50000,
+        hint:"Trip, layout, forming, shoring, pour, cleanup. Charged once however long the island is." },
+      { path:"frames.cmu.lf",    label:"CMU — per linear foot", pre:"$", post:"/lf", min:0, max:5000,
+        hint:"Block island with a colour concrete top and stucco." },
+      { path:"frames.cmu.min",   label:"CMU — smallest job", pre:"$", post:"", min:0, max:100000,
+        hint:"A short island still takes the day." },
+      { path:"frames.stud.setup",label:"Steel stud — setup per island", pre:"$", post:"", min:0, max:50000,
+        hint:"Same work as CMU: only standing the wall is quicker." },
+      { path:"frames.stud.lf",   label:"Steel stud — per linear foot", pre:"$", post:"/lf", min:0, max:5000,
+        hint:"Set at 75% of the CMU foot rate. If you change CMU, change this to match." },
+      { path:"frames.stud.min",  label:"Steel stud — smallest job", pre:"$", post:"", min:0, max:100000, hint:"" }
+    ],
+    bars: [
+      { path:"build.overhangLf", label:"Flush bar", pre:"$", post:"/lf", min:0, max:2000,
+        hint:"Cantilevered off the same slab, no step up." },
+      { path:"build.barLf",      label:"Raised bar", pre:"$", post:"/lf", min:0, max:2000,
+        hint:"Backsplash wall with outlets. On top of the foot rate above, not instead of it." }
+    ],
+    extras: [
+      { path:"build.stoneSqft",   label:"Stone or tile veneer", pre:"$", post:"/sq ft", min:0, max:500, hint:"" },
+      { path:"build.paintLf",     label:"Paint the stucco", pre:"$", post:"/lf", min:0, max:500, hint:"" },
+      { path:"build.outlet",      label:"Electrical outlet", pre:"$", post:" ea", min:0, max:2000, hint:"" },
+      { path:"build.defaultOutlets", label:"Outlets assumed", pre:"", post:"", min:0, max:20,
+        hint:"How many go on a design before anyone asks." },
+      { path:"build.sinkInstall", label:"Sink install", pre:"$", post:" ea", min:0, max:5000, hint:"" },
+      { path:"build.gasFlex",     label:"Gas flex line", pre:"$", post:" ea", min:0, max:2000, hint:"" },
+      { path:"build.mountSmall",  label:"Mount equipment — small island", pre:"$", post:"", min:0, max:10000, hint:"" },
+      { path:"build.mountLarge",  label:"Mount equipment — large island", pre:"$", post:"", min:0, max:10000, hint:"" },
+      { path:"build.mountSplitLf",label:"Large island starts at", pre:"", post:" lf", min:0, max:100,
+        hint:"Longer than this and the large mount rate applies." },
+      { path:"build.trashRun",    label:"Haul the rubble away", pre:"$", post:"", min:0, max:10000, hint:"" }
+    ],
+    shapes: [
+      { path:"build.shapeFactor.straight", label:"Straight run", pre:"\u00d7", post:"", min:1, max:3, step:"0.01", hint:"" },
+      { path:"build.shapeFactor.ell",      label:"L shape", pre:"\u00d7", post:"", min:1, max:3, step:"0.01",
+        hint:"The corner costs more than the feet say." },
+      { path:"build.shapeFactor.yu",       label:"U shape", pre:"\u00d7", post:"", min:1, max:3, step:"0.01", hint:"" }
+    ]
+  };
+
+  const dig = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  function put(obj, path, value) {
+    const parts = path.split(".");
+    let node = obj;
+    for (const k of parts.slice(0, -1)) node = (node[k] = node[k] || {});
+    node[parts[parts.length - 1]] = value;
+  }
+
+  function show(where, kind, text) {
+    const el = $(where); el.className = "msg " + kind; el.textContent = text;
+  }
+
+  function render() {
+    for (const [group, list] of Object.entries(FIELDS)) {
+      $("#" + group).innerHTML = list.map(f => {
+        const v = dig(current, f.path);
+        const fallback = dig(baked, f.path);
+        const shown = v == null ? fallback : v;
+        return '<div class="row">' +
+          '<label for="' + f.path + '">' + f.label +
+            (f.hint ? '<small>' + f.hint + '</small>' : '') + '</label>' +
+          '<span class="pre">' + f.pre + '</span>' +
+          '<input id="' + f.path + '" data-path="' + f.path + '" type="number" inputmode="decimal"' +
+            ' step="' + (f.step || "1") + '" min="' + f.min + '" max="' + f.max + '"' +
+            ' value="' + (shown == null ? "" : shown) + '">' +
+          '<span class="post">' + f.post + '</span>' +
+        '</div>';
+      }).join("");
+    }
+    drawCurve();
+  }
+
+  /* The same arithmetic the designer does, so he can see what a change means
+     before he saves it rather than after. */
+  function baseCost(frame, lf) {
+    const setup = Number(read("frames." + frame + ".setup"));
+    const per   = Number(read("frames." + frame + ".lf"));
+    const min   = Number(read("frames." + frame + ".min"));
+    return Math.max(min, setup + lf * per);
+  }
+  function drawCurve() {
+    const money = (n) => "$" + Math.round(n).toLocaleString();
+    $("#curve").innerHTML = [8, 12, 17.5, 20].map(lf => {
+      const c = baseCost("cmu", lf), s = baseCost("stud", lf);
+      return "<tr><td>" + lf + " ft</td><td>" + money(c) + "</td><td>" + money(c / lf) +
+             "</td><td>" + money(s) + "</td><td>" + money(s / lf) + "</td></tr>";
+    }).join("");
+  }
+
+  const read = (path) => {
+    const el = document.getElementById(path);
+    return el ? el.value : dig(current, path);
+  };
+
+  /* What is on screen, as a document to send. Only fields that differ from
+     the saved set are sent, so an untouched field stays whatever it is. */
+  function collect() {
+    const doc = {};
+    let changes = 0, bad = null;
+    for (const list of Object.values(FIELDS)) {
+      for (const f of list) {
+        const el = document.getElementById(f.path);
+        if (!el || el.value === "") continue;
+        const n = Number(el.value);
+        if (!Number.isFinite(n)) { bad = bad || (f.label + " is not a number"); continue; }
+        if (n < f.min || n > f.max) {
+          bad = bad || (f.label + " must be between " + f.min + " and " + f.max);
+          continue;
+        }
+        put(doc, f.path, n);
+        const was = dig(current, f.path);
+        const base = was == null ? dig(baked, f.path) : was;
+        if (Number(base) !== n) changes++;
+      }
+    }
+    return { doc, changes, bad };
+  }
+
+  function touched() {
+    const { changes, bad } = collect();
+    $("#dirty").textContent = bad ? bad
+      : changes ? (changes === 1 ? "1 change not saved" : changes + " changes not saved")
+      : "No changes yet";
+    $("#save").disabled   = readFailed || !!bad || !changes;
+    if (readFailed) $("#dirty").textContent = "Cannot save until the saved list loads";
+    $("#revert").disabled = !changes;
+    drawCurve();
+  }
+
+  async function load() {
+    let data;
+    try {
+      const r = await fetch("/api/rates", { cache: "no-store" });
+      data = await r.json();
+      if (!data.ok) throw new Error(data.error || "could not read the price list");
+    } catch (err) {
+      /* Show the built-in numbers so the page still says what it charges, but
+         do not let him save over a list that did not load. */
+      readFailed = true;
+      current = {};
+      $("#status").textContent = "Showing the numbers the designer ships with.";
+      show("#msg", "err", "Could not read the saved price list (" +
+        String(err.message || err) + "). Saving is off until it loads — reload to try again.");
+      render();
+      touched();
+      return;
+    }
+    current = data.rates || {};
+    $("#status").textContent = data.updated
+      ? "Last changed " + new Date(data.updated).toLocaleString() + (data.note ? " \u2014 " + data.note : "")
+      : "Never changed here. These are the numbers the designer ships with.";
+    render();
+    touched();
+  }
+
+  /* The designer page is the one that holds the built-in numbers, so read
+     them from it rather than keeping a second copy here that could drift. */
+  async function readBaked() {
+    try {
+      const html = await (await fetch("/design/app/", { cache: "no-store" })).text();
+      const grab = (re) => { const m = html.match(re); return m ? Number(m[1]) : null; };
+      const frame = (k, field) => {
+        const row = html.match(new RegExp('\\{ k:"' + k + '"[^}]*\\}'));
+        if (!row) return null;
+        const m = row[0].match(new RegExp(field + ':(\\d+)'));
+        return m ? Number(m[1]) : null;
+      };
+      baked = { frames: {}, build: { shapeFactor: {} } };
+      for (const k of ["cmu", "stud"]) {
+        baked.frames[k] = { setup: frame(k, "setup"), lf: frame(k, "lf"), min: frame(k, "min") };
+      }
+      for (const key of ["barLf","overhangLf","stoneSqft","paintLf","outlet","sinkInstall",
+                         "gasFlex","mountSmall","mountLarge","mountSplitLf","trashRun","defaultOutlets"]) {
+        baked.build[key] = grab(new RegExp("\\b" + key + ":\\s*(\\d+)"));
+      }
+      const sf = html.match(/shapeFactor:\s*\{([^}]*)\}/);
+      if (sf) for (const part of sf[1].split(",")) {
+        const m = part.match(/(\w+):\s*([\d.]+)/);
+        if (m) baked.build.shapeFactor[m[1]] = Number(m[2]);
+      }
+    } catch (err) { baked = { frames: {}, build: { shapeFactor: {} } }; }
+  }
+
+  async function save() {
+    const { doc, changes, bad } = collect();
+    if (bad || !changes) return;
+    $("#save").disabled = true;
+    $("#save").textContent = "Saving\u2026";
+    try {
+      const r = await fetch("/api/rates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-designer-key": KEY },
+        body: JSON.stringify({ rates: doc, note: $("#noteBox") ? $("#noteBox").value : "" })
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.error || "could not save");
+      current = doc;
+      show("#msg", "ok", "Saved. The designer picks it up within a minute.");
+      $("#status").textContent = "Last changed " + new Date(data.updated).toLocaleString();
+      touched();
+    } catch (err) {
+      show("#msg", "err", String(err.message || err));
+    } finally {
+      $("#save").textContent = "Save";
+      touched();
+    }
+  }
+
+  async function start() {
+    $("#gate").hidden = true;
+    $("#app").hidden = false;
+    $("#bar").hidden = false;
+    await readBaked();
+    await load();
+    document.addEventListener("input", (e) => { if (e.target.dataset.path) touched(); });
+    $("#save").onclick = save;
+    $("#revert").onclick = () => { render(); touched(); show("#msg", "", ""); $("#msg").className = "msg"; };
+  }
+
+  /* The key is only proved by a write, so unlocking stores it and lets him in;
+     a wrong key shows itself on the first save rather than here. */
+  KEY = localStorage.getItem(KEYSTORE) || "";
+  if (KEY) { start(); }
+  else {
+    $("#gate").hidden = false;
+    $("#unlock").onclick = () => {
+      const given = $("#key").value.trim();
+      if (!given) { show("#gateMsg", "err", "Enter your designer key."); return; }
+      KEY = given;
+      localStorage.setItem(KEYSTORE, KEY);
+      start();
+    };
+    $("#key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#unlock").click(); });
+  }
+})();
+</script>
+</body>
+</html>

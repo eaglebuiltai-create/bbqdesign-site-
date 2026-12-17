@@ -179,6 +179,13 @@ export default {
       return cors(await confirm(request, env), request);
     }
 
+    /* The price list. Open to read because the designer computes the quote in
+       the browser; gated on the designer key to write. */
+    if (url.pathname === "/api/rates") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
+      return cors(await rates(request, env), request);
+    }
+
     if (url.pathname === "/api/leads") {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
       if (request.method !== "POST")    return cors(json({ ok: false, error: "POST only" }, 405), request);
@@ -534,6 +541,138 @@ async function confirm(request, env) {
  * Until they are set this returns "not configured" and does nothing else, so
  * shipping the route ahead of the CRM is harmless.
  */
+/* ── The price list ────────────────────────────────────────────────────────
+   Pricing is data, not code. John's words, 2026-12-17: "that way we dont need
+   to change code to change price". Before this, moving the build rate from
+   $275 to $500 meant editing a constant and deploying the site.
+
+   The numbers still live in the designer as well, and that is deliberate: the
+   baked-in table is the fallback. If this namespace is empty, or the read
+   fails, or the JSON is wrong, the designer quotes on what it shipped with. A
+   config store that can take the tool down is worse than no config store.
+
+   Reads are open because they have to be -- the designer runs in the browser
+   and computes the quote there, so these numbers are already in the page it
+   serves. Nothing here is secret that is not already public.
+
+   Writes are gated on DESIGNER_KEY, the same per-device secret John already
+   unlocks for saved designs. Deliberately not the CRM key: if it leaks, the
+   blast radius is the price list, not the customer list.
+
+   Every value is checked against a floor and a ceiling before it is stored.
+   A typo in a rate is a wrong quote on every job until somebody notices, so
+   an extra zero is refused rather than saved. */
+
+const PRICE_LIMITS = {
+  "frames.cmu.setup":   [0, 50000],
+  "frames.cmu.lf":      [0, 5000],
+  "frames.cmu.min":     [0, 100000],
+  "frames.stud.setup":  [0, 50000],
+  "frames.stud.lf":     [0, 5000],
+  "frames.stud.min":    [0, 100000],
+  "build.barLf":        [0, 2000],
+  "build.overhangLf":   [0, 2000],
+  "build.stoneSqft":    [0, 500],
+  "build.paintLf":      [0, 500],
+  "build.outlet":       [0, 2000],
+  "build.sinkInstall":  [0, 5000],
+  "build.gasFlex":      [0, 2000],
+  "build.mountSmall":   [0, 10000],
+  "build.mountLarge":   [0, 10000],
+  "build.mountSplitLf": [0, 100],
+  "build.trashRun":     [0, 10000],
+  "build.shapeFactor.straight": [1, 3],
+  "build.shapeFactor.ell":      [1, 3],
+  "build.shapeFactor.yu":       [1, 3],
+  "build.defaultOutlets":       [0, 20]
+};
+
+function flattenRates(obj, prefix, out) {
+  out = out || {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    const path = prefix ? prefix + "." + k : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) flattenRates(v, path, out);
+    else out[path] = v;
+  }
+  return out;
+}
+
+/* Returns an error string, or "" when the document is safe to store. */
+function checkRates(doc) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return "not an object";
+  const flat = flattenRates(doc);
+  const keys = Object.keys(flat);
+  if (!keys.length) return "no rates given";
+  if (keys.length > 60) return "too many fields";
+  for (const [path, value] of Object.entries(flat)) {
+    const range = PRICE_LIMITS[path];
+    if (!range) return "unknown rate: " + path;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return path + " is not a number";
+    if (n < range[0] || n > range[1]) {
+      return path + " must be between " + range[0] + " and " + range[1] + " (got " + n + ")";
+    }
+  }
+  return "";
+}
+
+async function rates(request, env) {
+  const store = env.EAGLE_RATES;
+  if (!store) return json({ ok: false, error: "rate store not configured" }, 503);
+
+  if (request.method === "GET") {
+    let rec = null;
+    try { rec = await store.get("rates:current", "json"); } catch { rec = null; }
+    /* Flat on purpose: the client should read data.rates, not data.rates.rates. */
+    const payload = {
+      ok: true,
+      rates: (rec && rec.rates) || null,
+      updated: (rec && rec.updated) || null,
+      note: (rec && rec.note) || ""
+    };
+    return new Response(JSON.stringify(payload), {
+      headers: {
+        "Content-Type": "application/json",
+        /* Short, so a rate change is live in about a minute without making
+           every designer load wait on a cold KV read. */
+        "Cache-Control": "public, max-age=60"
+      }
+    });
+  }
+
+  if (request.method !== "POST") return json({ ok: false, error: "GET or POST" }, 405);
+
+  const GATE = String(env.DESIGNER_KEY || "").trim();
+  if (!GATE) return json({ ok: false, error: "designer key not configured" }, 503);
+  const given = String(request.headers.get("x-designer-key") || "").trim();
+  if (given.length !== GATE.length || given !== GATE) {
+    return json({ ok: false, error: "bad designer key" }, 401);
+  }
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad json" }, 400); }
+
+  const doc = body && body.rates;
+  const bad = checkRates(doc);
+  if (bad) return json({ ok: false, error: bad }, 400);
+
+  const record = {
+    rates: doc,
+    updated: new Date().toISOString(),
+    note: String((body && body.note) || "").slice(0, 300)
+  };
+  /* Keep the one it replaces. A wrong rate is cheap to undo if the last one
+     is still sitting there, and expensive if it is not. */
+  try {
+    const prev = await store.get("rates:current");
+    if (prev) await store.put("rates:previous", prev);
+    await store.put("rates:current", JSON.stringify(record));
+  } catch (err) {
+    return json({ ok: false, error: "could not save" }, 502);
+  }
+  return json({ ok: true, updated: record.updated });
+}
+
 /* ── Saved designs ─────────────────────────────────────────────────────────
    A thin, deliberately boring proxy. It checks the designer key, forwards to
    the CRM with the ingest key, and passes the answer back.

@@ -9617,12 +9617,86 @@ let LOGO_DATA = "";
     blank: () => { S.mods = []; S.sel = null; fit(); refresh(); }
   };
 
+  /* ── The price list, from the back end ───────────────────────────────────
+     John, 2026-12-17: "that way we dont need to change code to change price".
+     He edits the rates at /rates/ and they land in KV; this reads them on
+     load and lays them over the numbers baked into this page.
+
+     The baked-in table stays the fallback, deliberately. If the fetch fails,
+     or KV is empty, or a field is missing, the tool quotes on what it shipped
+     with rather than not quoting at all. Nothing here can leave the designer
+     without a price list.
+
+     Only fields that already exist as numbers are taken, so a stray key in
+     the stored document cannot invent a rate line that the quote does not
+     know how to charge for. The Worker checks ranges on the way in; this
+     checks shape on the way out. */
+  const RATE_FALLBACK = {
+    frames: FRAMES.reduce((o, f) => (o[f.k] = { setup: f.setup, lf: f.lf, min: f.min }, o), {}),
+    build: { ...BUILD, shapeFactor: { ...BUILD.shapeFactor } }
+  };
+  let RATE_SOURCE = "built in";
+
+  function applyRates(doc) {
+    if (!doc || typeof doc !== "object") return false;
+    let touched = false;
+    if (doc.frames && typeof doc.frames === "object") {
+      for (const [key, fields] of Object.entries(doc.frames)) {
+        const row = FRAMES.find(f => f.k === key);
+        if (!row || !fields || typeof fields !== "object") continue;
+        for (const [field, value] of Object.entries(fields)) {
+          const n = Number(value);
+          if (typeof row[field] === "number" && Number.isFinite(n) && n >= 0) {
+            row[field] = n; touched = true;
+          }
+        }
+      }
+    }
+    if (doc.build && typeof doc.build === "object") {
+      for (const [key, value] of Object.entries(doc.build)) {
+        if (key === "shapeFactor" && value && typeof value === "object") {
+          for (const [shape, f] of Object.entries(value)) {
+            const n = Number(f);
+            if (typeof BUILD.shapeFactor[shape] === "number" && Number.isFinite(n) && n > 0) {
+              BUILD.shapeFactor[shape] = n; touched = true;
+            }
+          }
+          continue;
+        }
+        const n = Number(value);
+        if (typeof BUILD[key] === "number" && Number.isFinite(n) && n >= 0) {
+          BUILD[key] = n; touched = true;
+        }
+      }
+    }
+    return touched;
+  }
+
+  async function loadRates() {
+    try {
+      const r = await fetch("/api/rates", { cache: "no-store" });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (!data || !data.ok || !data.rates) return;
+      if (applyRates(data.rates)) {
+        RATE_SOURCE = "set " + String(data.updated || "").slice(0, 10);
+        /* The quote on screen was drawn with the old numbers. */
+        if (S.mods.length) refresh();
+      }
+    } catch (err) {
+      /* Baked-in rates stand. Not worth a message to the visitor: they are
+         not shown a price either way. */
+    }
+  }
+  loadRates();
+
   window.__EB = { S, priceIt, takeoff, specText, applyShape, setView, refresh,
     encodeState, w2s:W2S, s2w:S2W, set3d:(y,p)=>{ view3d.yaw=y; view3d.pitch=p; }, runs, elHitTest,
     BYKEY, BRANDS, ALL_ITEMS, warnings, underOptions, defaultUnder, modWidth,
     addModule, mainRow, rowLength, renderBrand, decodeState, modSpec,
     isOwn, isCustom, matchCatalog, planEquipmentList, importEquipmentList,
-    faceSpan, canLift, elDrag:()=>EL_DRAG, BUILD, CONFIG, QuickBuild, fieldNotes, fit };
+    faceSpan, canLift, elDrag:()=>EL_DRAG, BUILD, CONFIG, QuickBuild, fieldNotes, fit,
+    FRAMES, applyRates, rateSource:()=>RATE_SOURCE, RATE_FALLBACK };
 })();
 </script>
 

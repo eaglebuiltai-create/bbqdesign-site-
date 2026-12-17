@@ -151,6 +151,15 @@ id = "15144f3aa21c4ea0946cbad725a1f7b9"
 binding = "EAGLE_SHARES"
 id = "709d991f346346ef93e1c8f15a6164a1"
 
+# The price list, so changing a rate is not a code change. John edits it at
+# /rates/ with his designer key; the designer reads it on load and merges it
+# over the numbers baked into the page. If this namespace is empty, or the
+# read fails, the baked-in numbers stand -- the tool must never fail to quote
+# because a config fetch did not come back.
+[[kv_namespaces]]
+binding = "EAGLE_RATES"
+id = "5fbb65bc44f348d6acce4b8165dc7e3d"
+
 # Snap Your Backyard: the visitor's photo and the concepts rendered from it.
 #
 # PRIVATE. Do not attach a public r2.dev URL or a custom domain to this
