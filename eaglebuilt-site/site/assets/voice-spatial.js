@@ -11,7 +11,7 @@
  * The studio keeps a copy at app/voice-spatial.js. Edit this one, then copy.
  */
 
-export const VOICE_SPATIAL_BUILD = "spatial-r3 2026-12-17";
+export const VOICE_SPATIAL_BUILD = "spatial-r4 2026-12-17";
 
 /* Spoken word -> piece type. `say` is how a reply names it. Longer phrases are
    listed with their short forms so "side burner" is one mention, not two. */
@@ -49,7 +49,8 @@ function clean(text) {
   t = t.replace(/\bdrill\b/g, "grill").replace(/\b(?:sync|synch|zinc)\b/g, "sink")
     .replace(/\b(?:gradle|griddel|grittle|griddled|gridle)\b/g, "griddle")
     /* "swap the griddle and the grill" arrives as "stop the griddle and the grill" */
-    .replace(/^ (?:stop|swamp|swab|swat|slap|swop) (?=.*\band\b)/, " swap ")
+    .replace(/^ (?:stop|swamp|swab|swat|slap|swop|stuff) (?=.*\b(?:and|in|with|for)\b)/, " swap ")
+    .replace(/\b(?:walk|walks|woke|wach)\b/g, "wok")
     /* "the three drawer" is the triple drawer, not three of them */
     .replace(/\b(the|a|an|another|that|this) (?:3|three) drawers?\b/g, "$1 triple drawer").replace(/\b(?:3|three) drawer\b/g, "triple drawer")
     .replace(/\b(the|a|an|another|that|this) (?:2|two) drawers?\b/g, "$1 double drawer").replace(/\b(?:2|two) drawer\b/g, "double drawer").replace(/\b(?:fridgerator|frigerator|refrigerate|refridgerator)\b/g, "refrigerator")
@@ -185,13 +186,13 @@ function relation(t) {
     ["to_run", /\b(?:to|on|onto|in|into|over to) (?:the )?(?:(left|right) (?:leg|wing|return|side run)|(other|second|short|return|back) (?:leg|wing|return|counter|run|side)|(main|front|long) (?:run|leg|counter|side|island)|(l)\b|(leg|return|wing)\b)/],
     ["corner", /\b(?:to|in|into|at|by|toward|towards) the (?:(left|right) )?corner\b/],
     /* "move it left", "move it to the left": one place over, not the far end */
-    ["step", /\b(?:move|slide|shift|scoot|push|bump|nudge|bring|take) (?:it |that |this |them |the (?:\w+ ){1,3}?)(?:over |back )?(?:(?:1|one|a) (?:spot|space|place|position|slot|over) )?(?:to the |to its |to my )?(left|right)\b(?! (?:of|end|side|leg|wing|corner|hand|most|\d))/],
+    ["step", /\b(?:move|slide|shift|scoot|push|bump|nudge|bring|take) (?:it |that |this |them |the (?:\w+ ){1,3}?)(?:over |back )?(?:(?:1|one|a) (?:spot|space|place|position|slot|over) )?(?:to the |to its |to my )?(left|right)\b(?! (?:of|end|side|leg|wing|corner|hand|most|\d))|^ (?:the |that |this )(?:\w+ ){1,3}?(?:over )?to the (left|right) $/],
     ["end", /\b(?:to|at|on|toward|towards|down to|over to) the (?:(?:far|very) )?(?:(left|right|other|opposite|far) )?end\b|\b(?:all the way|far|very)(?: to the| over to the| over)? (left|right)\b|\bto the (?:far|very) (left|right)\b|\b(?:on|at) the (left|right)(?: side)?\b(?! of)|\bto the (left|right) side\b(?! of)/]
   ];
   for (const [name, re] of tests) {
     const m = t.match(re);
     /* a step's match starts at the verb; the piece named sits inside it */
-    if (m) return { name, at: name === "step" ? m.index + m[0].length - m[1].length : m.index, end: m.index + m[0].length, groups: m.slice(1).filter(Boolean) };
+    if (m) return { name, at: name === "step" ? m.index + m[0].trimEnd().length - (m[1] || m[2]).length : m.index, end: m.index + m[0].length, groups: m.slice(1).filter(Boolean) };
   }
   return null;
 }

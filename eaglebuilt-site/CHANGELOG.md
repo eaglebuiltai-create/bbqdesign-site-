@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-17 · 117 |
-| **Live on eaglebuilt.ai** | 2026-12-17 · 117 ✅ |
+| **Latest built** | 2026-12-17 · 118 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 118 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -72,6 +72,14 @@ Build 117, from John's second log (37 commands, read off the catalog cards):
   "a 30 inch" as "530 inch".
 - "Move it left" / "move it to the left" moves one place over (`step`).
 - Same in the Talon studio (voice-r14).
+
+Build 118, from John's third log (30 commands, the first on a current build):
+- Two or three pieces in one sentence are each added: "a 30 inch triple drawer and a
+  side burner", "a sink, a fridge and a trash".
+- "Repeat that" / "again" / "one more" adds the last piece again.
+- "The griddle to the left", with no verb, moves it one place.
+- "Swap X and Y" also arrives as "stop X in Y"; "wok" as "walk"; "8 inch filler" as "8X filler".
+- Same in the Talon studio (voice-r15).
 
 Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
 
