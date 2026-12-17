@@ -98,6 +98,33 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .types button:hover{border-color:#3E4552}
 .types button[aria-pressed=true]{background:#1C2025;border-color:var(--blue)}
 .render .cap{padding:7px 9px;font-size:11.5px;line-height:1.35;color:var(--dim);background:var(--panel2);cursor:default}
+.picks{display:flex;gap:6px;padding:0 9px 9px;background:var(--panel2)}
+.picks button,.editor .tog{background:var(--bg2);border:1px solid var(--line2);color:var(--txt);border-radius:8px;
+  padding:7px 10px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.picks button:hover,.editor .tog:hover{border-color:var(--blue)}
+.picks button.pri{background:var(--blue);border-color:var(--blue);color:#0C0E10}
+.editor{background:var(--panel);border:1px solid var(--blue);border-radius:14px;padding:15px;margin-top:14px}
+.editor h3{font-size:16px;font-weight:800}
+.editor .edHead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.cmpBox{position:relative;border-radius:11px;overflow:hidden;background:#000;touch-action:pan-y}
+.cmpBox canvas{display:block;width:100%;height:auto}
+.cmpBox .bef{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.cmpBox .line{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:#fff;pointer-events:none;
+  box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.cmpBox .line:after{content:"\2194";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;
+  border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;font-size:17px;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+.cmpBox .lab{position:absolute;top:8px;background:rgba(9,10,12,.8);color:var(--muted);border-radius:6px;padding:3px 8px;font-size:11.5px;pointer-events:none}
+.cmpBox.on{cursor:ew-resize}
+.editor .cap{padding:7px 2px 0;font-size:11.5px;line-height:1.35;color:var(--dim)}
+.strip{display:flex;gap:8px;overflow-x:auto;padding:11px 0 4px}
+.strip button{flex:none;width:112px;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:0;
+  color:var(--muted);font:inherit;font-size:11px;text-align:left;cursor:pointer;overflow:hidden}
+.strip button img{display:block;width:100%;height:68px;object-fit:cover}
+.strip button span{display:block;padding:4px 6px;line-height:1.25;height:34px;overflow:hidden}
+.strip button[aria-pressed=true]{border-color:var(--blue);color:var(--txt)}
+.edBar{display:flex;gap:8px;margin-top:10px}
+.edBar input{flex:1;min-width:0}
+.edBar .go{width:auto;padding:11px 18px;font-size:15px}
 .say{display:flex;gap:8px;align-items:flex-start}
 textarea{flex:1;background:#0A0F1A;border:1px solid var(--line2);color:var(--txt);border-radius:10px;
   padding:11px 12px;font:inherit;font-size:15px;resize:vertical;min-height:78px}
@@ -254,6 +281,7 @@ footer a{color:var(--muted)}
   <section class="hidden" id="results">
     <div class="step"><b class="done">&#10003;</b><h2>Your concepts</h2></div>
     <div class="grid" id="grid"></div>
+    <div class="editor hidden" id="editor"></div>
 
     <div class="conceptNote">
       <span>&#9432;</span>
@@ -593,6 +621,16 @@ footer a{color:var(--muted)}
     cap.className = "cap";
     cap.textContent = DISCLAIMER;
     wrap.appendChild(cap);
+    var picks = document.createElement("div");
+    picks.className = "picks";
+    [["Compare", false], ["Refine this one", true]].forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = p[0];
+      if (p[1]) b.className = "pri";
+      b.addEventListener("click", function (e) { e.stopPropagation(); openEditor("v" + n, !p[1]); });
+      picks.appendChild(b);
+    });
+    wrap.appendChild(picks);
 
     var img = new Image();
     img.crossOrigin = "anonymous";
@@ -638,6 +676,167 @@ footer a{color:var(--muted)}
     document.body.appendChild(box);
   }
 
+  /* ── edits, history and the before/after slider ─────────────────────
+     One sentence changes one design and is saved as a new version; any earlier
+     version can be picked and edited from, so history branches rather than
+     being overwritten. The server owns the list (every edit returns it with
+     fresh signed links, which also covers the one-hour link life); this keeps
+     only what the screen needs. */
+  var EDIT_API = (typeof API === "string") ? API : "";
+  var versions = [], activeId = null, editsLeft = null, cmpOn = false, editBusy = false, edBuilt = false, beforeUrl = "";
+
+  function absUrl(u) { return /^https?:/.test(u) ? u : EDIT_API + u; }
+  function mk(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  function editorStart() {
+    versions = renders.map(function (r) {
+      return { id: "v" + r.n, parent: null, instruction: "", label: "Concept " + r.n, url: absUrl(r.url) };
+    });
+    activeId = null; cmpOn = false; edBuilt = false;
+    if (beforeUrl) { try { URL.revokeObjectURL(beforeUrl); } catch (e) {} }
+    beforeUrl = photoBlob ? URL.createObjectURL(photoBlob) : "";
+    $("editor").classList.add("hidden");
+    $("editor").innerHTML = "";
+  }
+
+  function active() {
+    return versions.filter(function (v) { return v.id === activeId; })[0] || null;
+  }
+
+  function openEditor(id, compare) {
+    activeId = id;
+    if (compare !== undefined) cmpOn = compare;
+    if (!edBuilt) buildEditor();
+    $("editor").classList.remove("hidden");
+    paintEditor();
+    $("editor").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function buildEditor() {
+    var box = $("editor");
+    box.innerHTML = "";
+    var head = mk("div", "edHead");
+    head.appendChild(mk("h3", "", "Refine this design"));
+    var tog = mk("button", "tog", "Before / after");
+    tog.type = "button"; tog.id = "edCmp";
+    tog.addEventListener("click", function () { cmpOn = !cmpOn; paintEditor(); });
+    head.appendChild(tog);
+    box.appendChild(head);
+    var view = mk("div"); view.id = "edView"; box.appendChild(view);
+    var strip = mk("div", "strip"); strip.id = "edStrip"; box.appendChild(strip);
+    var bar = mk("div", "edBar");
+    var inp = mk("input"); inp.type = "text"; inp.id = "edText"; inp.maxLength = 300;
+    inp.placeholder = "Make the patio bigger, change to herringbone, remove the fire pit\u2026";
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); applyEdit(); } });
+    var go = mk("button", "go", "Apply"); go.type = "button"; go.id = "edGo";
+    go.addEventListener("click", applyEdit);
+    bar.appendChild(inp); bar.appendChild(go);
+    box.appendChild(bar);
+    var msg = mk("p", "micNote"); msg.id = "edMsg"; box.appendChild(msg);
+    edBuilt = true;
+  }
+
+  function paintEditor() {
+    var a = active();
+    if (!a) return;
+    var view = $("edView");
+    view.innerHTML = "";
+
+    /* The watermarked canvas is built by the same function the grid uses, so
+       the concept mark is identical; only its wrapper is replaced. */
+    var w = watermarked(a.url, "");
+    var c = w.querySelector("canvas"), cap = w.querySelector(".cap");
+    var cbox = mk("div", "cmpBox" + (cmpOn ? " on" : ""));
+    cbox.appendChild(c);
+    if (cmpOn && beforeUrl) {
+      var bef = mk("img", "bef"); bef.alt = "Your original photo"; bef.src = beforeUrl;
+      var line = mk("div", "line");
+      var l1 = mk("span", "lab", "After"); l1.style.right = "8px";
+      var l2 = mk("span", "lab", "Before"); l2.style.left = "8px";
+      cbox.appendChild(bef); cbox.appendChild(line); cbox.appendChild(l1); cbox.appendChild(l2);
+      var setX = function (pct) {
+        pct = Math.max(0, Math.min(100, pct));
+        bef.style.clipPath = "inset(0 " + (100 - pct) + "% 0 0)";
+        line.style.left = pct + "%";
+        cbox.setAttribute("aria-valuenow", String(Math.round(pct)));
+        cbox._pct = pct;
+      };
+      var fromEvent = function (e) {
+        var r = cbox.getBoundingClientRect();
+        setX((e.clientX - r.left) / r.width * 100);
+      };
+      cbox.tabIndex = 0;
+      cbox.setAttribute("role", "slider");
+      cbox.setAttribute("aria-label", "Before and after");
+      cbox.setAttribute("aria-valuemin", "0"); cbox.setAttribute("aria-valuemax", "100");
+      var drag = false;
+      cbox.addEventListener("pointerdown", function (e) { drag = true; cbox.setPointerCapture(e.pointerId); fromEvent(e); });
+      cbox.addEventListener("pointermove", function (e) { if (drag) fromEvent(e); });
+      cbox.addEventListener("pointerup", function () { drag = false; });
+      cbox.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowLeft") { setX((cbox._pct || 50) - 5); e.preventDefault(); }
+        if (e.key === "ArrowRight") { setX((cbox._pct || 50) + 5); e.preventDefault(); }
+      });
+      setX(50);
+    }
+    view.appendChild(cbox);
+    if (cap) view.appendChild(cap);
+
+    $("edCmp").textContent = cmpOn ? "Hide before / after" : "Before / after";
+    $("edCmp").style.display = beforeUrl ? "" : "none";
+
+    var strip = $("edStrip");
+    strip.innerHTML = "";
+    versions.forEach(function (v) {
+      var b = mk("button"); b.type = "button";
+      b.setAttribute("aria-pressed", String(v.id === activeId));
+      b.title = v.instruction ? v.label + ": " + v.instruction : v.label;
+      var im = mk("img"); im.src = v.url; im.alt = ""; im.loading = "lazy";
+      b.appendChild(im);
+      b.appendChild(mk("span", "", v.instruction ? v.label + ": " + v.instruction : v.label));
+      b.addEventListener("click", function () { activeId = v.id; paintEditor(); });
+      strip.appendChild(b);
+    });
+    var left = editsLeft;
+    $("edMsg").textContent = (left === null ? "" : left + (left === 1 ? " edit" : " edits") + " left today. ") +
+      "Editing from " + a.label + (a.instruction ? " (" + a.instruction + ")" : "") + ". Pick any version above to go back to it.";
+  }
+
+  function applyEdit() {
+    if (editBusy) return;
+    var a = active(), text = ($("edText").value || "").trim();
+    if (!a) return;
+    if (text.length < 3) { $("edMsg").textContent = "Say what to change, in a few words."; return; }
+    editBusy = true;
+    $("edGo").disabled = true;
+    $("edMsg").textContent = "Making that change\u2026 about 15 seconds.";
+    fetch(EDIT_API + "/api/snap/edit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: session, from: a.id, instruction: text, deviceId: deviceId })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        editBusy = false; $("edGo").disabled = false;
+        if (!d || !d.ok) { $("edMsg").textContent = (d && (d.message || d.error)) || "That didn't work. Try again."; return; }
+        versions = d.versions.map(function (v) {
+          return { id: v.id, parent: v.parent, instruction: v.instruction, label: v.label, url: absUrl(v.url) };
+        });
+        activeId = d.id; editsLeft = d.editsRemaining;
+        if (d.disclaimer) DISCLAIMER = d.disclaimer;
+        $("edText").value = "";
+        paintEditor();
+      })
+      .catch(function () {
+        editBusy = false; $("edGo").disabled = false;
+        $("edMsg").textContent = "That didn't work. Check your signal and try again.";
+      });
+  }
+
   /* ── render ────────────────────────────────────────────────────── */
   function refreshGo() { $("go").disabled = busy || !photoBlob || !projectType; }
 
@@ -676,6 +875,7 @@ footer a{color:var(--muted)}
         var grid = $("grid");
         grid.innerHTML = "";
         renders.forEach(function (r) { grid.appendChild(watermarked(r.url, r.n)); });
+        editorStart();
         $("results").classList.remove("hidden");
         showQuota(d.remaining);
         $("results").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -803,6 +1003,7 @@ footer a{color:var(--muted)}
       return;
     }
     if (cfg) showQuota(cfg.remaining);
+    if (cfg && cfg.editsRemaining !== undefined) editsLeft = cfg.editsRemaining;
     refreshGo();
     probeCompose();
   }

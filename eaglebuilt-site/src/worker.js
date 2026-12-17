@@ -45,6 +45,7 @@ import { taggedSource } from "./service-area.js";
 import {
   snapRender,
   snapClaim,
+  snapEdit,
   snapPhoto,
   snapConfig,
   snapCompose
@@ -114,7 +115,10 @@ const RATE_LIMITS = {
      ten minutes from one connection — generous for a household behind one
      NAT, cheap enough to absorb. */
   snapRender: 8,
-  snapClaim: 6
+  snapClaim: 6,
+  /* An edit is one image, a render is three, so the same 24 images in ten
+     minutes is 24 edits. */
+  snapEdit: 24
 };
 const hits = new Map();
 
@@ -289,6 +293,11 @@ export default {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
       if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
       return cors(await snapClaim(request, env, ctx, limited), request, true);
+    }
+    if (url.pathname === "/api/snap/edit") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapEdit(request, env, ctx, limited), request, true);
     }
     /* Phase 2. Answers 501 so the designer can wire the button now and the
        shape is agreed before anything is built against it. */

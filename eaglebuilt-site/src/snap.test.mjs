@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildPrompt, PROJECT_TYPES, PROJECT_TYPE_KEYS, DISCLAIMER, STYLES, STYLE_KEYS, VARIATIONS, FREE_RENDERS_PER_DAY,
+  buildPrompt, buildEditPrompt, snapEdit, EDITS_PER_DAY_DEFAULT, PROJECT_TYPES, PROJECT_TYPE_KEYS, DISCLAIMER, STYLES, STYLE_KEYS, VARIATIONS, FREE_RENDERS_PER_DAY,
   MAX_UPLOAD_EDGE, UNCLAIMED_PREFIX, CLAIMED_PREFIX, DEFAULT_BRAND,
   bytesToBase64, base64ToBytes, newId, dayKey, quotaKey, renderCost,
   signPhoto, photoUrl, snapPhoto, snapCompose, snapConfig, snapClaim, remaining
@@ -422,4 +422,120 @@ test("config lists the project types and the disclaimer", async () => {
   const r = await (await snapConfig({}, new URL("https://x/api/snap/config"))).json();
   assert.deepEqual(r.types.map(t => t.key), PROJECT_TYPE_KEYS);
   assert.equal(r.disclaimer, DISCLAIMER);
+});
+/* ── edits ────────────────────────────────────────────────────────── */
+
+function memKv() {
+  const m = new Map();
+  return { m, get: async k => (m.has(k) ? m.get(k) : null), put: async (k, v) => { m.set(k, v); } };
+}
+function memBucket() {
+  const m = new Map();
+  return {
+    m,
+    get: async k => m.has(k) ? { body: m.get(k).bytes, arrayBuffer: async () => m.get(k).bytes.buffer.slice(0),
+      httpMetadata: { contentType: "image/jpeg" } } : null,
+    put: async (k, bytes) => { m.set(k, { bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes) }); }
+  };
+}
+const noLimit = async () => false;
+function editReq(body) {
+  return new Request("https://x/api/snap/edit", { method: "POST", body: JSON.stringify(body) });
+}
+async function seeded(type) {
+  const env = { SNAP: memKv(), SNAP_PHOTOS: memBucket(), GEMINI_API_KEY: "k", SNAP_SIGNING_KEY: "s" };
+  const session = "a".repeat(32);
+  const keys = [1, 2, 3].map(n => "unclaimed/" + session + "/v" + n + ".jpg");
+  for (const k of keys) await env.SNAP_PHOTOS.put(k, new Uint8Array([1, 2, 3]));
+  await env.SNAP.put("session:" + session, JSON.stringify({
+    session, style: "modern", type, renders: keys, revisions: [], claimed: false, brand: { id: "eaglebuilt" }
+  }));
+  return { env, session };
+}
+function fakeGemini(seen) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    seen.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [
+      { inlineData: { mimeType: "image/jpeg", data: "AQID" } }] } }] }), { status: 200 });
+  };
+  return () => { globalThis.fetch = real; };
+}
+
+test("the edit prompt keeps the project fence and the remove rule", () => {
+  const p = buildEditPrompt("patio", "add a pool and a grill");
+  assert.ok(p.includes("add a pool and a grill"));
+  assert.ok(p.includes("NOT PERMITTED"));
+  assert.ok(p.toLowerCase().includes("no outdoor kitchen, grill, fire pit"));
+  assert.ok(p.includes("remove only that thing"));
+  assert.ok(p.includes("EVERYTHING ELSE stays exactly"));
+});
+
+test("an edit saves a revision, branches from the chosen version and counts once", async () => {
+  const { env, session } = await seeded("patio");
+  const seen = []; const restore = fakeGemini(seen);
+  try {
+    const r = await snapEdit(editReq({ session, from: "v2", instruction: "change to herringbone", deviceId: "dev1" }), env, null, noLimit);
+    const d = await r.json();
+    assert.equal(r.status, 200); assert.equal(d.ok, true);
+    assert.equal(d.versions.length, 4);
+    assert.equal(d.versions[3].parent, "v2");
+    assert.equal(d.versions[3].label, "Edit 1");
+    assert.equal(d.editsRemaining, EDITS_PER_DAY_DEFAULT - 1);
+    assert.equal(d.disclaimer, DISCLAIMER);
+    assert.ok(seen[0].contents[0].parts[0].text.includes("change to herringbone"));
+    assert.ok(env.SNAP_PHOTOS.m.has("unclaimed/" + session + "/" + d.id + ".jpg"));
+    const rec = JSON.parse(env.SNAP.m.get("session:" + session));
+    assert.equal(rec.revisions.length, 1);
+    /* the original renders are never overwritten */
+    assert.equal(env.SNAP_PHOTOS.m.get("unclaimed/" + session + "/v2.jpg").bytes.length, 3);
+  } finally { restore(); }
+});
+
+test("editing an edit builds a chain, and the first version is still there", async () => {
+  const { env, session } = await seeded("firepit");
+  const seen = []; const restore = fakeGemini(seen);
+  try {
+    const a = await (await snapEdit(editReq({ session, from: "v1", instruction: "make it bigger", deviceId: "d" }), env, null, noLimit)).json();
+    const b = await (await snapEdit(editReq({ session, from: a.id, instruction: "remove the fire pit", deviceId: "d" }), env, null, noLimit)).json();
+    assert.equal(b.versions.length, 5);
+    assert.equal(b.versions[4].parent, a.id);
+    assert.deepEqual(b.versions.slice(0, 3).map(v => v.id), ["v1", "v2", "v3"]);
+  } finally { restore(); }
+});
+
+test("edits stop at the daily allowance, per device and per email", async () => {
+  const { env, session } = await seeded("patio");
+  env.SNAP_EDITS_PER_DAY = "2";
+  const seen = []; const restore = fakeGemini(seen);
+  try {
+    const go = (extra) => snapEdit(editReq(Object.assign({ session, from: "v1", instruction: "make it bigger" }, extra)), env, null, noLimit);
+    assert.equal((await go({ deviceId: "d1" })).status, 200);
+    assert.equal((await go({ deviceId: "d1" })).status, 200);
+    const r = await go({ deviceId: "d1" });
+    assert.equal(r.status, 429);
+    assert.equal((await r.json()).error, "quota");
+    /* a fresh device with the same email is still stopped */
+    assert.equal((await go({ deviceId: "d2", email: "A@b.co" })).status, 200);
+    assert.equal((await go({ deviceId: "d3", email: "a@b.co" })).status, 200);
+    assert.equal((await go({ deviceId: "d4", email: "a@b.co" })).status, 429);
+    assert.equal(seen.length, 4);
+  } finally { restore(); }
+});
+
+test("a bad edit request never reaches the model", async () => {
+  const { env, session } = await seeded("patio");
+  const seen = []; const restore = fakeGemini(seen);
+  try {
+    assert.equal((await snapEdit(editReq({ session, from: "v1", instruction: "x" }), env, null, noLimit)).status, 400);
+    assert.equal((await snapEdit(editReq({ session, from: "nope", instruction: "make it bigger" }), env, null, noLimit)).status, 400);
+    assert.equal((await snapEdit(editReq({ session: "b".repeat(32), from: "v1", instruction: "make it bigger" }), env, null, noLimit)).status, 400);
+    assert.equal((await snapEdit(editReq({ session, from: "v1", instruction: "make it bigger" }), env, null, async () => true)).status, 429);
+    assert.equal(seen.length, 0);
+  } finally { restore(); }
+});
+
+test("config reports the edit allowance", async () => {
+  const r = await (await snapConfig({}, new URL("https://x/api/snap/config"))).json();
+  assert.equal(r.editsPerDay, EDITS_PER_DAY_DEFAULT);
 });

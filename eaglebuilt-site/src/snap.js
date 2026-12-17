@@ -505,7 +505,7 @@ async function logCost(env, entry) {
  * three renders go out together and one upstream hiccup should cost the
  * visitor one concept, not the whole page.
  */
-async function renderOne(env, photoB64, photoMime, styleKey, description, variation, size, typeKey) {
+async function renderOne(env, photoB64, photoMime, styleKey, description, variation, size, typeKey, promptOverride) {
   const key = String(env && env.GEMINI_API_KEY || "").trim();
   if (!key) return { ok: false, error: "not configured", status: 503 };
 
@@ -516,7 +516,7 @@ async function renderOne(env, photoB64, photoMime, styleKey, description, variat
     contents: [{
       role: "user",
       parts: [
-        { text: buildPrompt(styleKey, description, variation, typeKey) },
+        { text: promptOverride || buildPrompt(styleKey, description, variation, typeKey) },
         { inline_data: { mime_type: photoMime || "image/jpeg", data: photoB64 } }
       ]
     }],
@@ -684,7 +684,7 @@ export async function snapRender(request, env, ctx, limited) {
     env.SNAP ? env.SNAP.put("session:" + session, JSON.stringify({
       session: session, style: styleKey, type: typeKey, description: description, brand: brand,
       deviceId: deviceId, createdAt: new Date(started).toISOString(),
-      renders: renders.map(function (r) { return r.key; }), claimed: false
+      renders: renders.map(function (r) { return r.key; }), revisions: [], claimed: false
     }), { expirationTtl: 60 * 60 * 24 * (UNCLAIMED_DAYS + 1) }) : Promise.resolve()
   ]));
 
@@ -702,6 +702,216 @@ export async function snapRender(request, env, ctx, limited) {
     renders: renders.map(function (r) { return { n: r.n, url: r.url }; }),
     remaining: Math.max(0, left - 1),
     concept: true
+  }, 200);
+}
+
+/* ───────────────────────── edits ───────────────────────── */
+
+/**
+ * Edits are priced and counted differently from a design on purpose. A design
+ * is three images; an edit is one. So the daily edit allowance defaults to the
+ * image count of a day's free designs (3 designs x 3 images = 9 edits) and a
+ * visitor who uses it all roughly doubles the worst-case cost of their day
+ * rather than tripling it. It is a var so John can move it without a deploy
+ * of code: SNAP_EDITS_PER_DAY.
+ */
+export const EDITS_PER_DAY_DEFAULT = VARIATIONS * FREE_RENDERS_PER_DAY;
+export const EDIT_MAX_CHARS = 300;
+
+export function editsPerDay(env) {
+  const n = Number(env && env.SNAP_EDITS_PER_DAY);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : EDITS_PER_DAY_DEFAULT;
+}
+
+/**
+ * The edit prompt carries the same fence as the first render. Without it an
+ * edit is the easiest way round the project type: "add a pool" on a patio job
+ * would simply work. "Remove" is spelled out because a model asked to take
+ * something out will often repaint the whole scene around the gap.
+ */
+export function buildEditPrompt(typeKey, instruction) {
+  const type = PROJECT_TYPES[typeKey] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE];
+  const what = String(instruction || "").trim().slice(0, EDIT_MAX_CHARS);
+  return [
+    "You are editing a photorealistic design concept image of a real residential backyard.",
+    "Make exactly ONE change, as the homeowner described it: " + what,
+    "",
+    "PROJECT TYPE: " + type.label + ". The only new things this project may contain are:",
+    type.add.map(function (line) { return "- " + line; }).join("\n"),
+    "NOT PERMITTED to appear: anything outside that list. " + type.forbid,
+    "If the request asks for something that is not permitted, do not add it; " +
+      "make only the part of the request that is allowed, or return the image unchanged.",
+    "If the request is to remove something, remove only that thing and fill the " +
+      "space with what would naturally be there (ground, lawn, wall), matching the " +
+      "surrounding photograph.",
+    "",
+    "EVERYTHING ELSE stays exactly as it is in the image you were given: the house, " +
+      "fences, trees, ground, every other part of the design, the lighting, shadows, " +
+      "camera position, angle and framing.",
+    "Do not add people, pets or vehicles. Do not add visible brand names, logos, text, " +
+      "dimensions, labels or callouts. Do not widen, crop or re-light the image.",
+    "Return one photorealistic image."
+  ].join("\n");
+}
+
+async function editUsed(env, deviceId, email, now) {
+  const kv = env && env.SNAP;
+  if (!kv) return 0;
+  const day = dayKey(now);
+  const keys = [];
+  if (deviceId) keys.push(quotaKey(day, "edev", deviceId));
+  if (email) keys.push(quotaKey(day, "eemail", await sha256Hex(email.toLowerCase())));
+  if (!keys.length) return 0;
+  const counts = await Promise.all(keys.map(function (k) { return kv.get(k); }));
+  return counts.reduce(function (hi, v) { return Math.max(hi, Number(v || 0) || 0); }, 0);
+}
+
+export async function editsRemaining(env, deviceId, email, now) {
+  return Math.max(0, editsPerDay(env) - await editUsed(env, deviceId, email, now));
+}
+
+async function spendEdit(env, deviceId, email, now) {
+  const kv = env && env.SNAP;
+  if (!kv) return;
+  const day = dayKey(now);
+  const bump = async function (key) {
+    const n = (Number(await kv.get(key)) || 0) + 1;
+    await kv.put(key, String(n), { expirationTtl: 60 * 60 * 48 });
+  };
+  const jobs = [];
+  if (deviceId) jobs.push(bump(quotaKey(day, "edev", deviceId)));
+  if (email) jobs.push(bump(quotaKey(day, "eemail", await sha256Hex(email.toLowerCase()))));
+  await Promise.all(jobs);
+}
+
+/** Reads an object, and if it is gone from unclaimed/ tries claimed/, which
+ *  is where a claim moves it before the 30-day rule can delete the original. */
+async function getImage(bucket, key) {
+  let obj = await bucket.get(key);
+  if (!obj && key.startsWith(UNCLAIMED_PREFIX + "/")) {
+    obj = await bucket.get(key.replace(UNCLAIMED_PREFIX + "/", CLAIMED_PREFIX + "/"));
+  }
+  return obj;
+}
+
+/** Every version of a design, oldest first, with fresh signed links. */
+async function versionList(env, rec, now) {
+  const out = [];
+  for (let i = 0; i < (rec.renders || []).length; i++) {
+    const key = rec.renders[i];
+    const id = key.split("/").pop().replace(/\.jpg$/, "");
+    out.push({
+      id: id, parent: null, instruction: "", label: "Concept " + id.replace(/^v/, ""),
+      url: await photoUrl(env, key, now)
+    });
+  }
+  const revs = rec.revisions || [];
+  for (let i = 0; i < revs.length; i++) {
+    out.push({
+      id: revs[i].id, parent: revs[i].parent, instruction: revs[i].instruction,
+      label: "Edit " + (i + 1), url: await photoUrl(env, revs[i].key, now)
+    });
+  }
+  return out;
+}
+
+/**
+ * POST /api/snap/edit  { session, from, instruction, deviceId, email? }
+ *
+ * One sentence in, one new version out. `from` is any earlier version id
+ * (v1..v3 or an edit), so stepping back and editing from there branches the
+ * history instead of overwriting it. The session id is the capability, as it
+ * is for /claim: 128 random bits that only the visitor holds.
+ */
+export async function snapEdit(request, env, ctx, limited) {
+  const started = Date.now();
+  if (await limited(request, env, "snapEdit")) {
+    return json({ ok: false, error: "Too many edits from this connection. Try again shortly." }, 429);
+  }
+  if (!String(env && env.GEMINI_API_KEY || "").trim()) {
+    return json({ ok: false, error: "Backyard renders aren't switched on yet." }, 503);
+  }
+  let d;
+  try { d = await request.json(); } catch (e) { return json({ ok: false, error: "bad request" }, 400); }
+
+  const instruction = clean(d.instruction, EDIT_MAX_CHARS);
+  if (instruction.length < 3) {
+    return json({ ok: false, field: "instruction", error: "Say what to change, in a few words." }, 400);
+  }
+  const session = clean(d.session, 64).replace(/[^a-f0-9]/g, "");
+  const deviceId = clean(d.deviceId, 64).replace(/[^a-zA-Z0-9_-]/g, "");
+  const emailRaw = clean(d.email, 254).toLowerCase();
+  const email = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(emailRaw) ? emailRaw : "";
+
+  const kv = env && env.SNAP;
+  const bucket = env && env.SNAP_PHOTOS;
+  if (!session || !kv || !bucket) return json({ ok: false, error: "That design has expired. Start a new one." }, 400);
+  let rec;
+  try { rec = JSON.parse(await kv.get("session:" + session) || "null"); } catch (e) { rec = null; }
+  if (!rec) return json({ ok: false, error: "That design has expired. Start a new one." }, 400);
+
+  const left = await editsRemaining(env, deviceId, email, started);
+  if (left <= 0) {
+    return json({
+      ok: false, error: "quota",
+      message: "That's " + editsPerDay(env) + " edits today. More tomorrow — " +
+        "or send this over and we'll refine it with you."
+    }, 429);
+  }
+
+  const versions = await versionList(env, rec, started);
+  const fromId = clean(d.from, 40).replace(/[^a-z0-9]/g, "");
+  const parent = versions.find(function (v) { return v.id === fromId; });
+  if (!parent) return json({ ok: false, error: "Pick which version to edit." }, 400);
+  const parentKey = (rec.renders || []).concat((rec.revisions || []).map(function (r) { return r.key; }))
+    .find(function (k) { return k.split("/").pop().replace(/\.jpg$/, "") === parent.id; });
+  const obj = parentKey ? await getImage(bucket, parentKey) : null;
+  if (!obj) return json({ ok: false, error: "That version is no longer available." }, 404);
+
+  const bytes = new Uint8Array(await obj.arrayBuffer());
+  const mime = (obj.httpMetadata && obj.httpMetadata.contentType) || "image/jpeg";
+  const typeKey = PROJECT_TYPE_KEYS.includes(rec.type) ? rec.type : DEFAULT_PROJECT_TYPE;
+
+  const r = await renderOne(env, bytesToBase64(bytes), mime, rec.style, "", 1, "1K", typeKey,
+    buildEditPrompt(typeKey, instruction));
+  const model = clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT;
+
+  if (!r.ok) {
+    await later(ctx, logCost(env, {
+      session: session, kind: "edit", model: model, size: "1K", requested: 1, produced: 0,
+      style: rec.style, type: typeKey, brand: (rec.brand && rec.brand.id) || DEFAULT_BRAND.id,
+      usd: renderCost(env, 0, "1K"), ms: Date.now() - started,
+      fail: { status: r.status || null, error: String(r.error || "").slice(0, 300) }
+    }));
+    return json({ ok: false, error: "We couldn't make that change. Try saying it another way." }, 502);
+  }
+
+  const id = "e" + newId().slice(0, 8);
+  const prefix = rec.claimed ? CLAIMED_PREFIX : UNCLAIMED_PREFIX;
+  const key = prefix + "/" + session + "/" + id + ".jpg";
+  await bucket.put(key, r.bytes, { httpMetadata: { contentType: r.mime } });
+
+  rec.revisions = (rec.revisions || []).concat([{
+    id: id, parent: parent.id, instruction: instruction, key: key,
+    createdAt: new Date(started).toISOString()
+  }]);
+  await later(ctx, Promise.all([
+    kv.put("session:" + session, JSON.stringify(rec),
+      { expirationTtl: 60 * 60 * 24 * (rec.claimed ? 400 : UNCLAIMED_DAYS + 1) }),
+    spendEdit(env, deviceId, email, started),
+    logCost(env, {
+      session: session, kind: "edit", model: model, size: "1K", requested: 1, produced: 1,
+      style: rec.style, type: typeKey, brand: (rec.brand && rec.brand.id) || DEFAULT_BRAND.id,
+      usd: renderCost(env, 1, "1K"), ms: Date.now() - started, fail: null
+    })
+  ]));
+
+  return json({
+    ok: true,
+    id: id,
+    versions: await versionList(env, rec, started),
+    editsRemaining: Math.max(0, left - 1),
+    disclaimer: DISCLAIMER
   }, 200);
 }
 
@@ -755,13 +965,14 @@ export async function snapClaim(request, env, ctx, limited) {
      Workers binding, so this is a read and a write; the files are ~1MB and
      there are at most four. */
   const moved = [];
-  for (const key of [rec.renders, [UNCLAIMED_PREFIX + "/" + session + "/source.jpg"]].flat()) {
+  const revKeys = (rec.revisions || []).map(function (r) { return r.key; });
+  for (const key of [rec.renders, revKeys, [UNCLAIMED_PREFIX + "/" + session + "/source.jpg"]].flat()) {
     try {
       const obj = await bucket.get(key);
       if (!obj) continue;
       const dest = key.replace(UNCLAIMED_PREFIX + "/", CLAIMED_PREFIX + "/");
       await bucket.put(dest, obj.body, { httpMetadata: obj.httpMetadata });
-      if (!dest.endsWith("source.jpg")) moved.push(dest);
+      if (!dest.endsWith("source.jpg") && !revKeys.includes(key)) moved.push(dest);
     } catch (err) {
       console.log("snap: claim copy failed " + key + " " + (err && err.message));
     }
@@ -810,6 +1021,9 @@ export async function snapClaim(request, env, ctx, limited) {
     }
   }
 
+  rec.revisions = (rec.revisions || []).map(function (r) {
+    return Object.assign({}, r, { key: r.key.replace(UNCLAIMED_PREFIX + "/", CLAIMED_PREFIX + "/") });
+  });
   rec.claimed = true;
   rec.claimedAt = new Date(now).toISOString();
   await later(ctx, Promise.all([
@@ -873,7 +1087,12 @@ export async function snapPhoto(env, url) {
 
   const bucket = env && env.SNAP_PHOTOS;
   if (!bucket) return new Response("Not found", { status: 404 });
-  const obj = await bucket.get(key);
+  /* A claim moves the file from unclaimed/ to claimed/ before the 30-day rule
+     can delete it, but the session record keeps listing the old key. */
+  let obj = await bucket.get(key);
+  if (!obj && key.startsWith(UNCLAIMED_PREFIX + "/")) {
+    obj = await bucket.get(key.replace(UNCLAIMED_PREFIX + "/", CLAIMED_PREFIX + "/"));
+  }
   if (!obj) return new Response("Not found", { status: 404 });
 
   return new Response(obj.body, {
@@ -900,6 +1119,8 @@ export async function snapConfig(env, url) {
     styles: STYLE_KEYS.map(function (k) { return { key: k, label: STYLES[k].label }; }),
     types: PROJECT_TYPE_KEYS.map(function (k) { return { key: k, label: PROJECT_TYPES[k].label, blurb: PROJECT_TYPES[k].blurb }; }),
     disclaimer: DISCLAIMER,
+    editsPerDay: editsPerDay(env),
+    editsRemaining: await editsRemaining(env, deviceId, "", Date.now()),
     maxEdge: MAX_UPLOAD_EDGE,
     variations: VARIATIONS,
     perDay: FREE_RENDERS_PER_DAY,
