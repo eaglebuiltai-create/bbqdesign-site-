@@ -2042,7 +2042,24 @@ const BUILD = {
   baseLf:      500,   // CMU island w/ color concrete countertop + stucco, per linear ft ON TOP
   baseMin:    6000,   // minimum island build. At $500/lf the curve passes this at 5.4 lf, so
                       // it now only binds on very short runs — it used to hold out to 9.8 lf.
-  barLf:       150,   // raised bar backsplash with electrical outlets, per linear ft
+  /* John's three rates, 2026-12-17, are per linear foot of finished island and
+     are read off the top of the curve, not out of a tier table:
+
+       plain island          $500/lf
+       with a flush bar      $600/lf
+       with a raised bar     $700/lf   <- his go-to
+
+     So the bar lines below are the difference, not the whole rate: +100 for a
+     flush cantilever, +200 for a raised bar. $500 is a floor rather than a
+     flat rate -- baseSetup lifts every short island above it, and the
+     effective rate falls back toward 500 as the island gets longer, reaching
+     $533/lf at 100 lf and never going under.
+
+     Electrical, plumbing and the installs are NOT in these numbers. They are
+     the separate lines further down -- outlets, sink install, gas flex, the
+     mount and the haul-off -- and they are added on top, which is how John
+     quotes it. */
+  barLf:       200,   // raised bar backsplash with electrical outlets, per linear ft
   overhangLf:  100,   // flush cantilever on a low bar, per linear ft. Poured
                       // monolithic — rebar extended out of the CMU and bent into the
                       // cantilever, temp shoring, 3" colored concrete, strip at 48 hrs.
