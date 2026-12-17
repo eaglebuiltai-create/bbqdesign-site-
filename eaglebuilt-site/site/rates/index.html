@@ -12,7 +12,8 @@
   numbers are already in the page it serves.
 
   The key is kept in this browser's localStorage so he unlocks once per device,
-  the same way saved designs work. It is never put in a URL.
+  the same way saved designs work -- the same localStorage slot, so one unlock
+  covers both. It is never put in a URL.
 -->
 <style>
   :root { color-scheme: dark; }
@@ -109,7 +110,9 @@
 <script>
 (function(){
   const $ = (s) => document.querySelector(s);
-  const KEYSTORE = "eb.designer.key";
+  /* The same slot the designer uses, so unlocking here unlocks there and he
+     is not asked twice on the same device. */
+  const KEYSTORE = "eaglebuilt.designerKey.v1";
   let KEY = "";
   let current = null;   /* what is saved */
   let baked = null;     /* the designer's built-in numbers, for "not set" hints */

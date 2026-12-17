@@ -160,6 +160,14 @@ id = "709d991f346346ef93e1c8f15a6164a1"
 binding = "EAGLE_RATES"
 id = "5fbb65bc44f348d6acce4b8165dc7e3d"
 
+# What John actually charged for one job, set after he has stood in the yard.
+# The designer's number is a starting point; this is the real one. Unlike the
+# price list these records are NOT public -- they are his quote for a named
+# customer -- so the read is gated on the designer key too.
+[[kv_namespaces]]
+binding = "EAGLE_JOBS"
+id = "fb9edbd7479342d586c894075257d3ba"
+
 # Snap Your Backyard: the visitor's photo and the concepts rendered from it.
 #
 # PRIVATE. Do not attach a public r2.dev URL or a custom domain to this

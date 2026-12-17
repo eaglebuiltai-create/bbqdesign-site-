@@ -684,6 +684,25 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 
   body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+/* John's site-visit price. Only he ever sees this box. */
+.jobBox{margin-top:14px;padding:12px;border:1px solid #27374F;border-radius:11px;background:#0F1930}
+.jobHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}
+.jobHead strong{font-size:14px;color:#E6EDF5}
+#jobHeadPrice{font-size:17px;color:#8BD9AE;font-weight:700}
+.jobHead span{font-size:12px;color:#7E93AE;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jobSaid{font-size:12px;color:#8FA3BC;line-height:1.5;margin-bottom:9px}
+.jobSaid b{color:#C8D6E8;font-weight:600}
+.jobField{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.jobField span{font-size:13px;color:#A9BBD2;flex:1}
+.jobBox input{background:#0B1424;border:1px solid #27374F;color:#E6EDF5;border-radius:8px;
+  padding:8px 9px;font:inherit;font-size:14px;width:100%}
+#jobTotal{width:130px;text-align:right}
+.jobRow{display:flex;gap:8px;margin-top:9px}
+.jobRow .btn{flex:1}
+.jobMsg{font-size:12px;margin-top:7px;min-height:1em}
+.jobMsg.ok{color:#8BD9AE}
+.jobMsg.err{color:#FF9DB0}
+.jobOver{color:#8BD9AE;font-size:12px;margin-top:4px}
 </style>
 <script src="/assets/track.js"></script>
 <script src="/assets/emailcheck.js"></script>
@@ -1458,6 +1477,27 @@ window.EB_SAMPLES = [
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h16v13H7l-3 3z"/></svg>
           Get My Free Quote
         </button></div>
+        <!-- John's own number for this job, after he has been to the yard.
+             Hidden unless a saved client design is open: a visitor can never
+             see it, and there is nothing for it to attach to otherwise. -->
+        <div class="jobBox" id="jobBox" hidden>
+          <div class="jobHead">
+            <strong>This job</strong>
+            <b id="jobHeadPrice"></b>
+            <span id="jobWho"></span>
+          </div>
+          <div class="jobSaid" id="jobSaid"></div>
+          <label class="jobField">
+            <span>What you are charging</span>
+            <input id="jobTotal" type="number" inputmode="decimal" min="0" step="1" placeholder="Site-visit price">
+          </label>
+          <input id="jobNote" maxlength="600" placeholder="Why — access, demo, long gas run…">
+          <div class="jobRow">
+            <button class="btn" id="jobSave" type="button">Save this job</button>
+            <button class="btn" id="jobClear" type="button" hidden>Clear</button>
+          </div>
+          <div class="jobMsg" id="jobMsg"></div>
+        </div>
         <div class="qnote" id="qnote">Budgetary estimate only. Final pricing depends on site conditions, utility runs, permits and material availability. An EagleBuilt specialist confirms every quote.</div>
       </div>
     </aside>
@@ -5651,6 +5691,9 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function refresh(){
+  /* The box quotes what the tool currently says, so it has to follow edits.
+     Guarded because refresh() runs long before the job code is defined. */
+  try { if (typeof syncJobBox === "function") syncJobBox(); } catch (e) {}
   const has = S.mods.length > 0;
   $("#hint").style.display = has ? "none" : "block";
   const V3 = document.body.dataset.view;
@@ -8607,11 +8650,152 @@ async function openClientDesign(id){
     pushHist(j.design.code);
     $("#histName").value = j.design.name || "";
     if (j.design.lead){ CLIENT = { id: j.design.lead.id, name: j.design.lead.name || j.design.lead.email }; syncClientRow(); }
+    loadJob(j.design.id || id);
     toast("Opened \u201c" + j.design.name + "\u201d");
   } catch (e) { toast("Could not reach the CRM"); }
 }
 
 $("#btnSaveClient").onclick = saveToClient;
+
+/* ── John's price for this job ─────────────────────────────────────────────
+   The rate table cannot know how the truck gets in, how far the gas run is,
+   or what has to come out first. So once he has stood in the yard he sets the
+   number he is actually going to charge, against the design it belongs to.
+
+   What goes up is his number AND what the tool said at the time. The second
+   half is the point: a few jobs in, the gap between them is the only honest
+   evidence for whether the rate table is right.
+
+   Only ever visible to him: it needs the designer key and a saved client
+   design, and a visitor has neither. */
+let JOB_ID = null;          /* the saved design this is attached to */
+let JOB = null;             /* the stored override, or null */
+
+function jobMsg(kind, text){
+  const el = $("#jobMsg"); if (!el) return;
+  el.className = "jobMsg" + (kind ? " " + kind : "");
+  el.textContent = text || "";
+}
+
+/* The tool's own numbers, as they stand right now. */
+function jobToolNumbers(){
+  const q = priceIt();
+  return {
+    toolBuild: Math.round(q.bTotal || 0),
+    toolEquip: Math.round(q.eqTotal || 0),
+    toolTotal: Math.round((q.eqTotal || 0) + (q.bTotal || 0)),
+    lf: Number((q.runLf || 0).toFixed(1))
+  };
+}
+
+function syncJobBox(){
+  const box = $("#jobBox"); if (!box) return;
+  box.hidden = !JOB_ID;
+  if (!JOB_ID) return;
+  $("#jobWho").textContent = CLIENT.name || "";
+  const n = jobToolNumbers();
+  $("#jobSaid").innerHTML =
+    "The tool says <b>" + money(n.toolTotal) + "</b> \u2014 " +
+    money(n.toolBuild) + " build, " + money(n.toolEquip) + " equipment, " +
+    n.lf.toFixed(1) + " lf.";
+  $("#jobClear").hidden = !JOB;
+  /* Deliberately NOT written into #qtotal or #qboth. Those are the visitor's
+     own elements, and his site-visit price must never have a path into them
+     if the price switches are ever turned back on. */
+  const head = $("#jobHeadPrice");
+  if (head) head.textContent = JOB ? money(JOB.total) : "";
+  if (JOB){
+    if (document.activeElement !== $("#jobTotal")) $("#jobTotal").value = JOB.total;
+    if (document.activeElement !== $("#jobNote"))  $("#jobNote").value  = JOB.note || "";
+    /* Against the figure the tool gave WHEN HE DECIDED, not what it says
+       now -- the design may have changed since. Both numbers are on screen
+       at once, so the message names the one it is comparing with or they
+       read as a contradiction. */
+    const gap = JOB.toolTotal == null ? null : JOB.total - JOB.toolTotal;
+    const moved = JOB.toolTotal != null && Math.round(n.toolTotal) !== JOB.toolTotal;
+    jobMsg("ok", "Set " + new Date(JOB.updated).toLocaleDateString() +
+      (gap == null ? "" :
+        gap === 0 ? " \u2014 the same as the tool then"
+        : " \u2014 " + money(Math.abs(gap)) + (gap > 0 ? " over" : " under") +
+          " the " + money(JOB.toolTotal) + " it said then") +
+      (moved ? ". The design has changed since." : ""));
+  } else {
+    jobMsg("", "");
+  }
+}
+
+async function loadJob(id){
+  JOB_ID = id || null;
+  JOB = null;
+  if (!JOB_ID){ syncJobBox(); return; }
+  const key = designerKey(false);
+  if (!key){ syncJobBox(); return; }
+  try {
+    const r = await fetch("/api/job/" + encodeURIComponent(JOB_ID), { headers: { "x-designer-key": key } });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.job) JOB = j.job;
+  } catch (e) { /* no override is the normal case; silence is right */ }
+  syncJobBox();
+  refresh();
+}
+
+async function saveJob(){
+  if (!JOB_ID) return;
+  const key = designerKey(true);
+  if (!key){ jobMsg("err", "A designer key is needed."); return; }
+  const raw = ($("#jobTotal").value || "").trim();
+  if (raw === ""){ jobMsg("err", "Put the price in first, or press Clear."); return; }
+  const total = Number(raw);
+  if (!Number.isFinite(total) || total < 0){ jobMsg("err", "That total does not look right."); return; }
+
+  const btn = $("#jobSave"); btn.disabled = true; const was = btn.textContent; btn.textContent = "Saving\u2026";
+  try {
+    const r = await fetch("/api/job/" + encodeURIComponent(JOB_ID), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-designer-key": key },
+      body: JSON.stringify({
+        total,
+        note: ($("#jobNote").value || "").trim(),
+        client: CLIENT.name || "",
+        name: ($("#histName") && $("#histName").value) || "",
+        ...jobToolNumbers()
+      })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok){
+      if (r.status === 401){ try { localStorage.removeItem(DKEY); } catch (e) {} }
+      jobMsg("err", j.error || "Could not save.");
+    } else {
+      JOB = j.job;
+      syncJobBox();
+      refresh();
+      toast("Job price saved");
+    }
+  } catch (e) {
+    jobMsg("err", "Could not reach the server.");
+  } finally {
+    btn.disabled = false; btn.textContent = was;
+  }
+}
+
+async function clearJob(){
+  if (!JOB_ID || !JOB) return;
+  const key = designerKey(true);
+  if (!key) return;
+  try {
+    await fetch("/api/job/" + encodeURIComponent(JOB_ID), {
+      method: "DELETE", headers: { "x-designer-key": key }
+    });
+    JOB = null;
+    $("#jobTotal").value = ""; $("#jobNote").value = "";
+    syncJobBox(); refresh();
+    toast("Back to the tool's number");
+  } catch (e) { jobMsg("err", "Could not clear it."); }
+}
+
+if ($("#jobSave"))  $("#jobSave").onclick  = saveJob;
+if ($("#jobClear")) $("#jobClear").onclick = clearJob;
+
 
 /* Read the client out of the link the CRM opened us with, then take it off the
    address bar: a reload should not re-apply it, and the name does not belong
@@ -9696,7 +9880,11 @@ let LOGO_DATA = "";
     addModule, mainRow, rowLength, renderBrand, decodeState, modSpec,
     isOwn, isCustom, matchCatalog, planEquipmentList, importEquipmentList,
     faceSpan, canLift, elDrag:()=>EL_DRAG, BUILD, CONFIG, QuickBuild, fieldNotes, fit,
-    FRAMES, applyRates, rateSource:()=>RATE_SOURCE, RATE_FALLBACK };
+    FRAMES, applyRates, rateSource:()=>RATE_SOURCE, RATE_FALLBACK,
+    /* The job override, exposed so it can be driven in a test the same way
+       the CRM drives it. */
+    loadJob, saveJob, clearJob, jobToolNumbers, job:()=>JOB,
+    setClient:(id,name)=>{ CLIENT={id,name}; syncClientRow(); } };
 })();
 </script>
 

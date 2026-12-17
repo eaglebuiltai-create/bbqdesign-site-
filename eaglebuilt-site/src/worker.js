@@ -179,6 +179,13 @@ export default {
       return cors(await confirm(request, env), request);
     }
 
+    /* What a job actually sold for. Gated both ways: this is a named
+       customer quote, not a rate anyone may read. */
+    if (url.pathname === "/api/job" || url.pathname.startsWith("/api/job/")) {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
+      return cors(await jobPrice(request, env, url), request);
+    }
+
     /* The price list. Open to read because the designer computes the quote in
        the browser; gated on the designer key to write. */
     if (url.pathname === "/api/rates") {
@@ -541,6 +548,96 @@ async function confirm(request, env) {
  * Until they are set this returns "not configured" and does nothing else, so
  * shipping the route ahead of the CRM is harmless.
  */
+/* ── What a job actually sold for ──────────────────────────────────────────
+   John, 2026-12-17: "all numbers are place holders, when a design is
+   downloaded or I design, I need to be able to change numbers as needed,
+   after a visit."
+
+   The designer prices off a rate table, which cannot know the things that
+   decide a real price: how the truck gets in, how far the gas run is, what
+   has to come out first, what the ground is doing. So after he has stood in
+   the yard he sets the number he is actually going to charge, against the
+   design it belongs to.
+
+   What is stored is the override AND what the tool said at the time. That
+   second half is the point: a few jobs in, the gap between the two is the
+   only honest evidence for whether the rate table is right. The $275 -> $500
+   move came from one closed job and a gut feeling; this is how the next
+   correction gets made on data.
+
+   Gated on the designer key BOTH WAYS, unlike the price list. A rate is a
+   rate, but this is a named customer's quote and it is nobody's business but
+   his. */
+
+const JOB_NOTE_MAX = 600;
+
+async function jobPrice(request, env, url) {
+  const store = env.EAGLE_JOBS;
+  if (!store) return json({ ok: false, error: "job store not configured" }, 503);
+
+  const GATE = String(env.DESIGNER_KEY || "").trim();
+  if (!GATE) return json({ ok: false, error: "designer key not configured" }, 503);
+  const given = String(request.headers.get("x-designer-key") || "").trim();
+  if (given.length !== GATE.length || given !== GATE) {
+    return json({ ok: false, error: "bad designer key" }, 401);
+  }
+
+  /* /api/job/<id>, where id is the saved design's id, so one lead can hold
+     several designs and each carries its own number. */
+  const id = decodeURIComponent(url.pathname.replace(/^\/api\/job\/?/, "")).trim();
+  if (!id || id.length > 120 || /[\u0000-\u001F]/.test(id)) {
+    return json({ ok: false, error: "which job?" }, 400);
+  }
+  const key = "job:" + id;
+
+  if (request.method === "GET") {
+    let rec = null;
+    try { rec = await store.get(key, "json"); } catch { rec = null; }
+    return json({ ok: true, job: rec || null });
+  }
+
+  if (request.method === "DELETE") {
+    try { await store.delete(key); } catch { return json({ ok: false, error: "could not clear" }, 502); }
+    return json({ ok: true, job: null });
+  }
+
+  if (request.method !== "POST") return json({ ok: false, error: "GET, POST or DELETE" }, 405);
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad json" }, 400); }
+
+  const total = Number(body && body.total);
+  if (!Number.isFinite(total) || total < 0 || total > 10_000_000) {
+    return json({ ok: false, error: "that total does not look right" }, 400);
+  }
+
+  /* Whatever the tool said when he overrode it. Kept as given rather than
+     recomputed: the point is what HE was looking at when he decided. */
+  const num = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? n : null;
+  };
+
+  const record = {
+    total,
+    note:      String((body && body.note) || "").slice(0, JOB_NOTE_MAX),
+    toolTotal: num(body && body.toolTotal),
+    toolBuild: num(body && body.toolBuild),
+    toolEquip: num(body && body.toolEquip),
+    lf:        num(body && body.lf),
+    client:    String((body && body.client) || "").slice(0, 120),
+    name:      String((body && body.name) || "").slice(0, 120),
+    updated:   new Date().toISOString()
+  };
+
+  try {
+    await store.put(key, JSON.stringify(record));
+  } catch {
+    return json({ ok: false, error: "could not save" }, 502);
+  }
+  return json({ ok: true, job: record });
+}
+
 /* ── The price list ────────────────────────────────────────────────────────
    Pricing is data, not code. John's words, 2026-12-17: "that way we dont need
    to change code to change price". Before this, moving the build rate from
