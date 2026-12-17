@@ -8630,6 +8630,13 @@ async function saveToClient(){
       toast(j.error || "Could not save to the CRM");
     } else {
       toast(j.replaced ? ("Updated \u201c" + name + "\u201d") : ("Saved to " + (CLIENT.name || "client")));
+      /* Attach the job box to what was just saved, so a design drawn from
+         scratch can be priced without reopening it. The CRM has not promised
+         a field name here, so take whichever it sends and do nothing if it
+         sends none -- then the box stays hidden until he opens the design,
+         which is the old behaviour rather than a broken one. */
+      const savedId = j.id || (j.design && j.design.id) || j.designId || null;
+      if (savedId && savedId !== JOB_ID) loadJob(savedId);
     }
   } catch (e) {
     toast("Could not reach the CRM");
