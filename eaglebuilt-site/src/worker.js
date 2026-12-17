@@ -39,6 +39,7 @@ import { FAILED_REPLY, SAVED_REPLY, visitorReply } from "./chat-honesty.js";
    identical copy because it is one self-contained file and cannot import,
    and a test asserts the two never drift. */
 import { taggedSource } from "./service-area.js";
+import { measureConfig, measureGeocode } from "./measure.js";
 /* Snap Your Backyard: photo in, three concept renders out. Its own module
    because it owns an R2 bucket, a quota ledger and a signing scheme, and
    because the white-label studio imports it whole. */
@@ -119,7 +120,8 @@ const RATE_LIMITS = {
   snapClaim: 6,
   /* An edit is one image, a render is three, so the same 24 images in ten
      minutes is 24 edits. */
-  snapEdit: 24
+  snapEdit: 24,
+  measureGeocode: 12  // address lookups for the yard-measure map (flag off by default)
 };
 const hits = new Map();
 
@@ -299,6 +301,16 @@ export default {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
       if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
       return cors(await snapClaim(request, env, ctx, limited), request, true);
+    }
+    if (url.pathname === "/api/measure/config") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(measureConfig(env), request, true);
+    }
+    if (url.pathname === "/api/measure/geocode") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await measureGeocode(request, env, url, limited), request, true);
     }
     if (url.pathname === "/api/snap/edit") {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);

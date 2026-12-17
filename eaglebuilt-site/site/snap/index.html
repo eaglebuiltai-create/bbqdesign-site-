@@ -331,6 +331,7 @@ footer a{color:var(--muted)}
       <p class="okmsg" id="claimedMsg">Sent. The full-size versions are on their way and we'll call you back within one business day.</p>
       <div class="next">
         <a class="primary" id="buildIt" href="#">Make it buildable &rarr;</a>
+        <a class="ghostlink" id="measureIt" href="/measure/">Measure the area first</a>
         <button id="inYard" type="button" disabled>See my design in my yard</button>
       </div>
       <p class="soon">Rendering your actual island into this photo is coming next.</p>
@@ -1091,6 +1092,7 @@ footer a{color:var(--muted)}
       at: Date.now()
     };
     try { localStorage.setItem("eaglebuilt.snap.handoff", JSON.stringify(parcel)); } catch (e) {}
+    $("measureIt").href = (BRAND.measureUrl || "/measure/") + "?type=" + encodeURIComponent(projectType);
     $("buildIt").href = BRAND.designerUrl +
       (BRAND.designerUrl.indexOf("?") < 0 ? "?" : "&") +
       "style=" + encodeURIComponent(style) + "&snap=" + encodeURIComponent(session || "");

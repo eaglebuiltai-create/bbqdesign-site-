@@ -2068,6 +2068,31 @@ document.getElementById("copyBtn").onclick = () => {
 addEventListener("resize", draw);
 document.getElementById("stamp").textContent = "preview · 2026-08-28";
 setYard(45, 50);
+/* Arrived from "Measure your yard" (/measure/ ?measure=1). That page leaves a
+   parcel in localStorage: the yard size and ONE area of the measured square
+   footage. This is the only thing it touches; the designer has no autosave
+   to collide with. Every number is re-checked here, because localStorage is
+   the visitor's to edit, and the parcel is consumed once so a refresh does
+   not stack a second slab on the first. */
+(function(){
+  if (!/[?&]measure=1(?:&|$)/.test(location.search)) return;
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem("eaglebuilt.measure.handoff") || "null");
+        localStorage.removeItem("eaglebuilt.measure.handoff"); } catch (e) {}
+  const y = p && p.yard, it = p && p.item;
+  const ok = v => typeof v === "number" && isFinite(v);
+  if (!y || !it || !ok(y.w) || !ok(y.d) || !ok(it.w) || !ok(it.d) || !ok(it.x) || !ok(it.y)) return;
+  if (Date.now() - (+p.at || 0) > 6*3600*1000) return;           // a stale parcel is a different yard
+  setYard(Math.round(y.w/12), Math.round(y.d/12));
+  const w = Math.max(24, Math.min(S.yardW, it.w)), d = Math.max(24, Math.min(S.yardD, it.d));
+  S.items.push({ id: uid++, x: Math.max(0, Math.min(S.yardW - w, it.x)), y: Math.max(0, Math.min(S.yardD - d, it.y)),
+    w: w, d: d, type: "patio", mat: it.mat === "broom" ? "broom" : "standard", pattern: "running" });
+  S.sel = S.items[S.items.length - 1].id;
+  document.getElementById("yardNote").textContent =
+    "Pre-filled from your measurement: " + Math.round(+p.areaSqft || 0).toLocaleString() + " sq ft" +
+    (p.source === "map" ? ", traced on an aerial photo. Verify on site." : ", as you entered it.") +
+    " The area is drawn as a plain rectangle of that size \u2014 reshape it to match your yard.";
+})();
 setTool("select");
 renderQuote();
 draw();

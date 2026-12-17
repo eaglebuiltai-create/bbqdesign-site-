@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Measure your yard — square feet in two minutes | EagleBuilt AI</title>
+<meta name="description" content="Type your yard's size or draw its outline to get square feet, then send it to the designer for a to-scale plan and an itemized budget.">
+<link rel="canonical" href="https://eaglebuilt.ai/measure/">
+<link rel="icon" href="/assets/eaglebuilt-emblem.png">
+<meta name="theme-color" content="#070A12">
+<style>
+  :root{--bg:#070A12;--panel:#0F1626;--line:#243049;--ink:#EAF0FA;--mute:#9AA8C2;--gold:#E9B44C;--blue:#5AA2FF}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:1.6rem;margin:.2em 0 .1em}
+  h2{font-size:1.05rem;margin:0 0 10px}
+  p.sub{color:var(--mute);margin:0 0 18px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+  label{display:block;color:var(--mute);font-size:.85rem;margin:0 0 4px}
+  input,select{width:100%;background:#0A1020;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+  button,.btn{background:var(--gold);color:#201400;border:0;border-radius:10px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+  button.ghost,.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:600}
+  button[disabled]{opacity:.45;cursor:default}
+  .tabs{display:flex;gap:8px;margin:0 0 12px}
+  .tabs button{flex:1}
+  .tabs button.on{background:var(--blue);color:#001027}
+  canvas{width:100%;height:auto;background:#0A1020;border:1px solid var(--line);border-radius:10px;touch-action:none;display:block}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+  .stat{background:#0A1020;border:1px solid var(--line);border-radius:10px;padding:10px}
+  .stat b{display:block;font-size:1.35rem}
+  .stat span{color:var(--mute);font-size:.8rem}
+  .note{color:var(--mute);font-size:.85rem;margin:8px 0 0}
+  .warn{color:#FFB4A8}
+  .hidden{display:none}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .actions>*{flex:1 1 160px}
+</style>
+</head>
+<body>
+<main>
+<!--
+  Measure your yard.
+
+  Two ways in, one result. Type the size, or draw the outline: on a plain
+  grid, or on an aerial photo when the map is switched on (it is OFF until
+  /api/measure/config says mapEnabled). Either way the answer is a polygon in
+  FEET, and everything below reads that one polygon: the square footage, the
+  PDF, the DXF and the hand-off to the designer.
+
+  What is kept: nothing on our servers. The numbers wait in this browser's
+  localStorage for the designer to pick up, and the designer deletes them
+  when it does. An address, if one is typed, goes to the Census geocoder once
+  and is discarded; the aerial picture comes from the USGS directly and is
+  never saved or put in a file.
+
+  Slope is a label (flat, mild, steep). It never changes a price.
+-->
+<h1>Measure your yard</h1>
+<p class="sub">Get the square footage, then send it to the designer for a to-scale plan and an itemized budget.</p>
+
+<section>
+  <h2>1. What are you building?</h2>
+  <label for="type">Project</label>
+  <select id="type">
+    <option value="patio">Patio / pavers</option>
+    <option value="concrete">Concrete</option>
+    <option value="kitchen">Outdoor kitchen</option>
+    <option value="firepit">Fire pit</option>
+    <option value="fireplace">Fireplace</option>
+    <option value="cover">Patio cover</option>
+    <option value="backyard">Whole backyard</option>
+  </select>
+</section>
+
+<section>
+  <h2>2. Give us the size</h2>
+  <div class="tabs">
+    <button type="button" id="tabType" class="on">Type it</button>
+    <button type="button" id="tabDraw" class="ghost">Draw it</button>
+    <button type="button" id="tabMap" class="ghost hidden">Trace on a map</button>
+  </div>
+
+  <div id="paneType">
+    <div class="row">
+      <div><label for="w">Width (feet)</label><input id="w" inputmode="decimal" placeholder="e.g. 30"></div>
+      <div><label for="d">Depth (feet)</label><input id="d" inputmode="decimal" placeholder="e.g. 20"></div>
+    </div>
+    <p class="note">A rectangle. For an L-shape or a curve, use Draw it.</p>
+  </div>
+
+  <div id="paneDraw" class="hidden">
+    <div class="row">
+      <div><label for="extent">Grid width (feet across the picture)</label>
+        <select id="extent"><option>40</option><option selected>80</option><option>150</option><option>300</option></select></div>
+    </div>
+    <p class="note">Tap the corners of the area in order. Drag a corner to move it. Corners snap to whole feet.</p>
+  </div>
+
+  <div id="paneMap" class="hidden">
+    <div class="row">
+      <div style="flex:3 1 220px"><label for="addr">Street address</label><input id="addr" autocomplete="off" placeholder="123 Main St, Roseville CA"></div>
+      <div style="flex:1 1 110px"><label for="span">View width</label>
+        <select id="span"><option value="60">60 m (200 ft)</option><option value="100" selected>100 m (330 ft)</option><option value="150">150 m (490 ft)</option></select></div>
+    </div>
+    <div class="actions"><button type="button" id="find">Find my yard</button></div>
+    <p class="note" id="mapPriv">Your address is used once to find the spot on the map, then discarded. We do not store it. The photo comes straight from the U.S. Geological Survey; we do not save it. Imagery: USGS, USDA, The National Map (public domain). It can be a few years old.</p>
+    <p class="note warn" id="mapErr"></p>
+  </div>
+
+  <div id="canvasBox" class="hidden" style="margin-top:12px">
+    <canvas id="cv" width="800" height="600" aria-label="Drawing area"></canvas>
+    <div class="actions">
+      <button type="button" class="ghost" id="undo">Undo corner</button>
+      <button type="button" class="ghost" id="clear">Start over</button>
+      <button type="button" class="ghost hidden" id="slope">Check the slope</button>
+    </div>
+  </div>
+  <p class="note warn" id="err"></p>
+</section>
+
+<section id="result" class="hidden">
+  <h2>3. Your measurement</h2>
+  <div class="stats">
+    <div class="stat"><b id="sArea">—</b><span>square feet</span></div>
+    <div class="stat"><b id="sEdge">—</b><span>feet of edge</span></div>
+    <div class="stat"><b id="sBox">—</b><span>widest by deepest</span></div>
+    <div class="stat hidden" id="slopeStat"><b id="sSlope">—</b><span id="sSlopeSub">ground</span></div>
+  </div>
+  <p class="note" id="srcNote"></p>
+  <div class="actions">
+    <a class="btn" id="make" href="#">Make it real &rarr;</a>
+    <button type="button" class="ghost" id="pdf">Scaled PDF</button>
+    <button type="button" class="ghost" id="dxf">DXF for CAD</button>
+  </div>
+  <p class="note" id="makeNote"></p>
+  <p class="note">Concept sizes for budgeting. Not a survey. Sizes and pricing come from the designer and the site walk.</p>
+</section>
+</main>
+
+<script type="module">
+import {
+  NOTE_AERIAL, NOTE_MANUAL, FT_PER_M, areaSqft, perimeterFt, bounds, selfIntersects, rectPoly,
+  yardPrefill, buildPdf, buildDxf, slopeInfo, feetToLatLon, YARD_MAX_FT, YARD_MIN_FT
+} from "./geometry.js";
+
+const $ = id => document.getElementById(id);
+const API = (window.MEASURE_API || "").replace(/\/$/, "");
+const NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage";
+const EPQS = "https://epqs.nationalmap.gov/v1/json";
+const TYPE_LABEL = { patio:"Patio / pavers", concrete:"Concrete", kitchen:"Outdoor kitchen", firepit:"Fire pit",
+  fireplace:"Fireplace", cover:"Patio cover", backyard:"Whole backyard" };
+
+/* Which designer takes which project, and how much of the measurement it can
+   accept. Only the yard designer works from an area. The kitchen, fire pit and
+   fireplace designers size their own build from its dimensions, so the area
+   cannot pre-fill them and the page says so. There is no patio cover designer. */
+const DESIGNER = {
+  patio:     { url: "/design/yard/?measure=1",  fill: "yard" },
+  concrete:  { url: "/design/yard/?measure=1",  fill: "yard", kind: "concrete" },
+  backyard:  { url: "/design/yard/?measure=1",  fill: "yard" },
+  kitchen:   { url: "/design/app/",             fill: "none", why: "The kitchen designer sizes the island itself, so it can't take a yard area." },
+  firepit:   { url: "/design/firepit/",         fill: "none", why: "The fire pit designer sizes the pit itself, so it can't take a yard area." },
+  fireplace: { url: "/design/fireplace/",       fill: "none", why: "The fireplace designer sizes the fireplace itself, so it can't take a yard area." },
+  cover:     { url: "",                          fill: "none", why: "There is no patio cover designer yet. Download the plan and we'll price the cover from the site walk." }
+};
+
+const st = { mode: "type", pts: [], kPerPx: 0.1, img: null, center: null, spanM: 100, slope: null, source: "manual", drag: -1 };
+const cv = $("cv"), g = cv.getContext("2d");
+
+const q = new URLSearchParams(location.search);
+if (TYPE_LABEL[q.get("type")]) $("type").value = q.get("type");
+
+/* Inside the white-label studio the page is told so (window.MEASURE_STUDIO).
+   The studio has one designer, the dealer's own, which sizes the build itself,
+   so there is nothing to pre-fill and no other company's designer to send a
+   dealer's customer to. */
+if (window.MEASURE_STUDIO){
+  const own = { url: "./index.html?customer=" + encodeURIComponent(q.get("customer") || window.EB_CUSTOMER || "demo-bbq-supply"), fill: "none",
+    why: "The designer sizes the build itself, so it can't take a yard area. Download the plan and bring it to your site visit." };
+  for (const k in DESIGNER) DESIGNER[k] = own;
+}
+
+/* ---------- the map flag ---------- */
+fetch(API + "/api/measure/config").then(r => r.json()).then(c => {
+  if (c && c.mapEnabled === true) $("tabMap").classList.remove("hidden");
+}).catch(() => {});
+
+/* ---------- modes ---------- */
+function setMode(m){
+  st.mode = m; st.slope = null; $("slopeStat").classList.add("hidden");
+  ["Type","Draw","Map"].forEach(n => {
+    const on = n.toLowerCase() === m;
+    $("pane" + n).classList.toggle("hidden", !on);
+    $("tab" + n).className = (on ? "on" : "ghost") + ($("tab" + n).classList.contains("hidden") ? " hidden" : "");
+  });
+  $("canvasBox").classList.toggle("hidden", m === "type" || (m === "map" && !st.img));
+  $("slope").classList.toggle("hidden", m !== "map");
+  if (m === "draw"){ st.img = null; st.center = null; st.source = "manual"; gridScale(); st.pts = []; }
+  if (m === "map"){ st.pts = []; st.source = "map"; if (st.img) mapScale(); }
+  if (m === "type") st.source = "manual";
+  render();
+}
+$("tabType").onclick = () => setMode("type");
+$("tabDraw").onclick = () => setMode("draw");
+$("tabMap").onclick = () => setMode("map");
+
+function gridScale(){ st.kPerPx = Number($("extent").value) / cv.width; }
+function mapScale(){ st.kPerPx = st.spanM * FT_PER_M / cv.width; }
+$("extent").onchange = () => { gridScale(); st.pts = []; render(); };
+
+/* ---------- the polygon ---------- */
+function polygon(){
+  if (st.mode === "type"){
+    const w = parseFloat($("w").value), d = parseFloat($("d").value);
+    if (!(w > 0) || !(d > 0)) return null;
+    return rectPoly(w, d);
+  }
+  return st.pts.length >= 3 ? st.pts : null;
+}
+
+function render(){
+  $("err").textContent = "";
+  const p = polygon();
+  if (st.mode !== "type") paint();
+  if (!p){ $("result").classList.add("hidden"); return; }
+  if (selfIntersects(p)){
+    $("err").textContent = "Two sides cross each other. Move a corner so the outline doesn't cross itself.";
+    $("result").classList.add("hidden"); return;
+  }
+  const b = bounds(p), area = areaSqft(p);
+  if (b.w > YARD_MAX_FT || b.d > YARD_MAX_FT){
+    $("err").textContent = "That is bigger than " + YARD_MAX_FT + " ft on a side. Check the numbers.";
+    $("result").classList.add("hidden"); return;
+  }
+  $("result").classList.remove("hidden");
+  $("sArea").textContent = Math.round(area).toLocaleString();
+  $("sEdge").textContent = Math.round(perimeterFt(p)).toLocaleString();
+  $("sBox").textContent = Math.round(b.w) + " × " + Math.round(b.d) + " ft";
+  $("srcNote").textContent = st.source === "map" ? NOTE_AERIAL : NOTE_MANUAL;
+  const dz = DESIGNER[$("type").value];
+  $("make").classList.toggle("hidden", !dz.url);
+  $("makeNote").textContent = dz.fill === "yard"
+    ? "Opens the yard designer with this size already in it, drawn as a plain rectangle of the same square footage."
+    : dz.why;
+  if (st.slope){
+    $("slopeStat").classList.remove("hidden");
+    $("sSlope").textContent = st.slope.label;
+    $("sSlopeSub").textContent = "ground, about " + st.slope.reliefFt.toFixed(1) + " ft of rise over the outline";
+  }
+}
+["w","d"].forEach(id => $(id).addEventListener("input", render));
+$("type").onchange = render;
+
+/* ---------- drawing ---------- */
+function paint(){
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (st.img){ g.drawImage(st.img, 0, 0, cv.width, cv.height); }
+  else {
+    g.fillStyle = "#0A1020"; g.fillRect(0, 0, cv.width, cv.height);
+    const stepFt = Number($("extent").value) >= 150 ? 20 : 10, step = stepFt / st.kPerPx;
+    g.strokeStyle = "#1c2a45"; g.lineWidth = 1; g.fillStyle = "#6c7c9c"; g.font = "13px system-ui";
+    for (let x = 0, i = 0; x < cv.width; x += step, i++){ g.beginPath(); g.moveTo(x, 0); g.lineTo(x, cv.height); g.stroke(); if (i) g.fillText(i * stepFt + "'", x + 3, 14); }
+    for (let y = 0; y < cv.height; y += step){ g.beginPath(); g.moveTo(0, y); g.lineTo(cv.width, y); g.stroke(); }
+  }
+  const px = st.pts.map(p => [p[0] / st.kPerPx, p[1] / st.kPerPx]);
+  if (px.length){
+    g.beginPath(); px.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    if (px.length >= 3) g.closePath();
+    g.fillStyle = "rgba(233,180,76,.25)"; if (px.length >= 3) g.fill();
+    g.strokeStyle = "#E9B44C"; g.lineWidth = 3; g.stroke();
+    px.forEach(p => { g.beginPath(); g.arc(p[0], p[1], 7, 0, 7); g.fillStyle = "#fff"; g.fill(); g.strokeStyle = "#E9B44C"; g.stroke(); });
+  }
+}
+function at(e){
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height];
+}
+const snapFt = v => Math.round(v * st.kPerPx);
+cv.addEventListener("pointerdown", e => {
+  const [x, y] = at(e);
+  st.drag = st.pts.findIndex(p => Math.hypot(p[0] / st.kPerPx - x, p[1] / st.kPerPx - y) < 16);
+  if (st.drag < 0){ st.pts.push([snapFt(x), snapFt(y)]); st.slope = null; $("slopeStat").classList.add("hidden"); render(); }
+  else cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove", e => {
+  if (st.drag < 0) return;
+  const [x, y] = at(e);
+  st.pts[st.drag] = [snapFt(Math.max(0, Math.min(cv.width, x))), snapFt(Math.max(0, Math.min(cv.height, y)))];
+  st.slope = null; render();
+});
+cv.addEventListener("pointerup", () => { st.drag = -1; });
+$("undo").onclick = () => { st.pts.pop(); st.slope = null; $("slopeStat").classList.add("hidden"); render(); };
+$("clear").onclick = () => { st.pts = []; st.slope = null; $("slopeStat").classList.add("hidden"); render(); };
+
+/* ---------- map (only reachable when the flag is on) ---------- */
+$("find").onclick = async () => {
+  $("mapErr").textContent = "";
+  const addr = $("addr").value.trim();
+  if (!addr){ $("mapErr").textContent = "Type your street address first."; return; }
+  $("find").disabled = true;
+  try {
+    const r = await fetch(API + "/api/measure/geocode?q=" + encodeURIComponent(addr));
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Lookup failed.");
+    st.center = { lat: j.lat, lon: j.lon }; st.spanM = Number($("span").value);
+    const h = st.spanM / 2 / 111320, w = h / Math.cos(j.lat * Math.PI / 180);
+    /* 800x600 with a square box would squash it; ask for the box in the same
+       aspect as the canvas by widening the latitude span to match. */
+    const hh = h * 600 / 800;
+    const url2 = NAIP + "?bbox=" + [j.lon - w, j.lat - hh, j.lon + w, j.lat + hh].join(",") +
+      "&bboxSR=4326&imageSR=4326&size=800,600&format=jpgpng&f=image";
+    const im = new Image(); im.crossOrigin = "anonymous";
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error("The aerial photo did not load. Try again, or use Draw it.")); im.src = url2; });
+    st.img = im; st.source = "map"; st.pts = []; mapScale();
+    $("canvasBox").classList.remove("hidden"); render();
+  } catch (e) { $("mapErr").textContent = e.message; }
+  $("find").disabled = false;
+};
+
+$("slope").onclick = async () => {
+  const p = polygon(); if (!p || !st.center) return;
+  $("slope").disabled = true; $("err").textContent = "";
+  try {
+    const spanFt = st.spanM * FT_PER_M, frame = { w: spanFt, h: spanFt * 600 / 800 };
+    const el = await Promise.all(p.map(pt => {
+      /* feetToLatLon works from a square frame; the canvas is 4:3, so feed it
+         the point re-centred on this frame's own middle. */
+      const ll = feetToLatLon([pt[0], pt[1] - frame.h / 2 + spanFt / 2], st.center, st.spanM);
+      return fetch(EPQS + "?x=" + ll.lon + "&y=" + ll.lat + "&units=Feet&wkid=4326&includeDate=false")
+        .then(r => r.json()).then(j => Number(j.value));
+    }));
+    st.slope = slopeInfo(el, p);
+    if (!st.slope) $("err").textContent = "Couldn't read the ground height here. The plan is fine without it.";
+  } catch (e) { $("err").textContent = "Couldn't read the ground height here. The plan is fine without it."; }
+  $("slope").disabled = false; render();
+};
+
+/* ---------- hand-off and export ---------- */
+function meta(){
+  return { projectType: TYPE_LABEL[$("type").value], slope: st.slope ? st.slope.label : "",
+    note: st.source === "map" ? NOTE_AERIAL : NOTE_MANUAL, date: new Date().toISOString().slice(0, 10) };
+}
+function save(name, mime, data){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([data], { type: mime })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$("pdf").onclick = () => { const p = polygon(); if (p) save("yard-plan.pdf", "application/pdf", buildPdf(p, meta()).bytes); };
+$("dxf").onclick = () => { const p = polygon(); if (p) save("yard-plan.dxf", "application/dxf", buildDxf(p, meta())); };
+
+$("make").onclick = e => {
+  const p = polygon(); if (!p){ e.preventDefault(); return; }
+  const dz = DESIGNER[$("type").value];
+  if (dz.fill === "yard"){
+    const b = bounds(p), pre = yardPrefill(areaSqft(p), b.w, b.d, dz.kind);
+    try {
+      localStorage.setItem("eaglebuilt.measure.handoff", JSON.stringify({
+        type: $("type").value, areaSqft: Math.round(areaSqft(p)), source: st.source,
+        yard: { w: pre.yardW, d: pre.yardD }, item: pre.item, at: Date.now()
+      }));
+    } catch (err) {}
+  }
+  e.currentTarget.href = (window.MEASURE_DESIGNER_BASE || "") + dz.url;
+};
+$("make").href = "#";
+
+setMode("type");
+render();
+</script>
+</body>
+</html>
