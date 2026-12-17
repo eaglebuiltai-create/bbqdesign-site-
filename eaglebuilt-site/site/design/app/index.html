@@ -7674,7 +7674,14 @@ function specText(){
     ? "formed R " + S.counterR + "\" (5-gallon bucket), outside corners only"
     : "square"));
   L.push("  Cladding:   " + FINISHES.find(f=>f.k===S.finish).n + "  (" + t.veneerSqft.toFixed(1) + " sq ft)");
-  L.push("  Structure:  " + FRAMES.find(f=>f.k===S.frame).n + "  (" + t.frameLf.toFixed(1) + " lf)");
+  /* "block perimeter", not a bare "lf". This sheet already carries a second
+     linear-foot figure -- the quote bills on the island RUN, 15.8 lf on a 16
+     ft island, while this is every face plus the ends plus the bar, 69.3 lf
+     on the same island. Both are right and they are not the same measure, so
+     unlabelled they read as a contradiction, and the smaller one is the one
+     the money hangs off. The mason wants this number to order block. */
+  L.push("  Structure:  " + FRAMES.find(f=>f.k===S.frame).n +
+         "  (" + t.frameLf.toFixed(1) + " lf block perimeter)");
   const ad = ADDONS.filter(a => S.addons[a.k]);
   if (ad.length){ L.push(""); L.push("ADD-ONS"); ad.forEach(a => L.push("  • " + a.n)); }
 
