@@ -90,6 +90,8 @@ preview_urls = true
 SNAP_MODEL = "gemini-3.1-flash-image"
 SNAP_COST_1K_USD = "0.067"
 SNAP_COST_2K_USD = "0.101"
+# Measure your yard: aerial map tab (USGS imagery, Census address lookup). Remove or set "off" to hide it.
+MEASURE_MAP = "on"
 
 # run_worker_first is on so the www → apex 301 in src/worker.js runs before a
 # static file is served. Workers _redirects are path-only and cannot redirect
