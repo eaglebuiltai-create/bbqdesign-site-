@@ -392,6 +392,9 @@ async function recordMiss(request, env) {
   const ts = Number(body.ts) || Date.now();
   const kind = String(body.kind || "miss").slice(0, 20);
   const source = body.source === "voice" ? "voice" : "typed";
+  /* The designers (eaglebuilt.ai and each Talon studio) send their runs as a
+     line of piece names, not a Design Eagle spec, and say which site they are. */
+  const plain = (v, n) => String(v || "").replace(/[^a-z0-9 .:;|#,_"{}\[\]\/-]/gi, "").slice(0, n);
   const entry = {
     text,
     reply,
@@ -401,6 +404,11 @@ async function recordMiss(request, env) {
     source,
     ts
   };
+  if (body.site) entry.site = plain(body.site, 60).toLowerCase();
+  if (body.layoutBefore) entry.layoutBefore = plain(body.layoutBefore, 400);
+  if (body.layoutAfter) entry.layoutAfter = plain(body.layoutAfter, 400);
+  if (body.action) entry.action = plain(body.action, 300);
+  if (body.build) entry.build = plain(body.build, 40);
   const key = "miss:" + String(ts).padStart(13, "0") + ":" + Math.random().toString(36).slice(2, 8);
   await kv.put(key, JSON.stringify(entry), { expirationTtl: MISS_TTL });
   let index = [];

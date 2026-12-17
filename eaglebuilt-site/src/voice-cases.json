@@ -1,0 +1,5 @@
+[
+  { "note": "John, 2026-12-17: the command that started this", "say": "move the refrigerator to the other side of the grill",
+    "start": { "runs": [{ "key": "main", "pieces": ["grill", "fridge", "sink"] }] },
+    "expect": { "main": ["fridge", "grill", "sink"] } }
+]

@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-03 · 103 |
-| **Live on eaglebuilt.ai** | 2026-12-03 · 103 ✅ |
+| **Latest built** | 2026-12-17 · 114 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 114 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -19,6 +19,40 @@ About 8 seconds. `wrangler.toml` pins the Worker name `fragrant-butterfly-5c92`,
 which is what keeps `eaglebuilt.ai` and `www.eaglebuilt.ai` attached — never
 change it. Dashboard drag-and-drop of `Downloads\eaglebuilt-site-live` still
 works as a fallback.
+
+
+## 2026-12-17 — voice: "move the refrigerator to the other side of the grill" (build 114)
+
+In the eaglebuilt.ai designer that sentence **added a second grill**: the talk
+button had no rule for moving anything, so the word "grill" fell through to the
+equipment rules. The Talon studio had move rules of its own, and Design Eagle
+(the chat) a third set. Three parsers, three answers.
+
+Now one file, `site/assets/voice-spatial.js`, holds the rules for where a piece
+sits and both designers load it (the studio keeps a copy at
+`eb-studio/app/voice-spatial.js` — edit the site's, then copy):
+
+- other side of, left / right of, next to, between, the ends, the corner, swap,
+  move to another leg, on straight, L and U islands
+- pieces by type, by brand ("the Lynx"), by position ("the second drawer", "the
+  one on the end") and "it" for the selected piece; two that match gets a
+  question, and the next few words answer it
+- a move it cannot place says so and never adds equipment
+- undo / redo by voice in the eaglebuilt.ai designer (the studio already had it)
+
+The command log is on in both designers. Every spoken command is kept in the
+browser with the layout before and after. "That's wrong" — said, or the button
+under each reply — flags the last command and puts the design back. Failed and
+flagged commands also go to the EAGLE_MISSES log tagged with the site. Open the
+designer once with `?log` and an **Export failed commands** button stays on that
+device; the file it saves has a CASE line per command for `src/voice-cases.json`.
+
+Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
+
+Not done: nudging by inches by voice in the eaglebuilt.ai designer (the studio
+can), an AI fallback for sentences the rules miss, and the open Design Eagle
+chat misses (under the pizza oven, "move that to the other side", go back after
+an add).
 
 
 ## 2026-12-03 — session recordings, because the numbers are too small to count
