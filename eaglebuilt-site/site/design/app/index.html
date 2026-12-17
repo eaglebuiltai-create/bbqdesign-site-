@@ -2028,14 +2028,20 @@ const BUILD = {
   /* The island build is a fixed cost plus a per-foot cost, not a flat rate.
      Mobilisation, layout, shoring, the pour setup and cleanup are the same work
      on an 8-footer as on a 12, so a flat $/lf underprices every small job.
-     Anchored on John's real numbers: 12 lf works out at $550/lf (unchanged from
-     the old flat rate) and 8 lf at $688/lf. Raising baseSetup lifts the whole
-     curve; raising baseLf tilts it toward the long islands. */
+
+     baseLf went 275 -> 500 on 2026-12-16, John's call, the same day the price
+     came off the page. His reasoning: with no figure on screen there is nothing
+     to anchor a visitor to, so the tool can quote what the work is actually
+     worth instead of what a stranger would tolerate seeing before anyone has
+     spoken to them. The old rate was set to survive being read cold.
+
+     Where the curve lands now: 8 lf is $7,300, which is $913/lf. 12 lf is
+     $9,300, or $775/lf. 17.5 lf is $12,050, or $689/lf. Raising baseSetup
+     lifts the whole curve; raising baseLf tilts it toward the long islands. */
   baseSetup:  3300,   // fixed, per island — trip, layout, shoring, pour setup, cleanup
-  baseLf:      275,   // CMU island w/ color concrete countertop + stucco, per linear ft ON TOP
-  baseMin:    6000,   // minimum island build. Below ~9.8 lf the curve alone does not pay for
-                      // the calendar slot. Flat across the short end on purpose: a customer
-                      // looking at an 8-footer gets two more feet for the same money.
+  baseLf:      500,   // CMU island w/ color concrete countertop + stucco, per linear ft ON TOP
+  baseMin:    6000,   // minimum island build. At $500/lf the curve passes this at 5.4 lf, so
+                      // it now only binds on very short runs — it used to hold out to 9.8 lf.
   barLf:       150,   // raised bar backsplash with electrical outlets, per linear ft
   overhangLf:  100,   // flush cantilever on a low bar, per linear ft. Poured
                       // monolithic — rebar extended out of the CMU and bent into the
@@ -2126,7 +2132,7 @@ const FINISHES = [
    delivery, no mortar — but the minimum is about his calendar, not his
    materials, so it is the same either way. */
 const FRAMES = [
-  { k:"cmu",  n:"CMU block",   p:0, setup:3300, lf:275, min:6000,
+  { k:"cmu",  n:"CMU block",   p:0, setup:3300, lf:500, min:6000,
     note:"Our standard. Heavy — roughly 156 psf with a poured top." },
   /* Same setup as CMU — John: "steel studs are simple not that much faster then
      CMU". The trip, layout, forming, shoring, pour and cleanup do not change;
