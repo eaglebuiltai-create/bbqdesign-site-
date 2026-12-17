@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildPrompt, STYLES, STYLE_KEYS, VARIATIONS, FREE_RENDERS_PER_DAY,
+  buildPrompt, PROJECT_TYPES, PROJECT_TYPE_KEYS, DISCLAIMER, STYLES, STYLE_KEYS, VARIATIONS, FREE_RENDERS_PER_DAY,
   MAX_UPLOAD_EDGE, UNCLAIMED_PREFIX, CLAIMED_PREFIX, DEFAULT_BRAND,
   bytesToBase64, base64ToBytes, newId, dayKey, quotaKey, renderCost,
   signPhoto, photoUrl, snapPhoto, snapCompose, snapConfig, snapClaim, remaining
@@ -363,4 +363,63 @@ test("a dealer id cannot inject a newline or run long in the source", async () =
   assert.equal(snapSource({ id: "a\r\nb" }), "Snap Your Backyard (a b)");
   const long = snapSource({ id: "x".repeat(500) });
   assert.ok(long.length < 70, "dealer id must be capped, got " + long.length);
+});
+/* ── project type ─────────────────────────────────────────────────── */
+
+test("every project type adds only its own thing and fences off the rest", () => {
+  const banned = {
+    patio: ["grill", "fire pit", "pool", "furniture"],
+    concrete: ["grill", "fire pit", "pool", "furniture"],
+    firepit: ["grill", "outdoor kitchen", "chairs"],
+    fireplace: ["grill", "outdoor kitchen", "chairs"],
+    cover: ["grill", "outdoor kitchen", "furniture"]
+  };
+  for (const k of Object.keys(banned)) {
+    const p = buildPrompt("modern", "", 1, k);
+    const add = p.split("ADD — and change nothing else:")[1].split("DO NOT ADD")[0].toLowerCase();
+    const fence = p.split("DO NOT ADD")[1].toLowerCase();
+    for (const w of banned[k]) {
+      assert.ok(!add.includes(w), k + " must not be asked to add " + w);
+      assert.ok(fence.includes(w), k + " must forbid " + w);
+    }
+  }
+});
+
+test("a non-kitchen type never gets the kitchen style words", () => {
+  for (const k of ["patio", "concrete", "firepit", "fireplace", "cover"]) {
+    const p = buildPrompt("modern", "", 1, k).toLowerCase();
+    assert.ok(!p.includes("waterfall-edge quartz"), k);
+    assert.ok(!p.includes("stainless appliances"), k);
+    assert.ok(p.includes(STYLES.modern.tone.toLowerCase()), k);
+  }
+});
+
+test("only the kitchen and full backyard may add lighting and planting", () => {
+  for (const k of PROJECT_TYPE_KEYS) {
+    const add = buildPrompt("tuscan", "", 1, k).split("ADD — and change nothing else:")[1]
+      .split("DO NOT ADD")[0].toLowerCase();
+    const wants = add.includes("lighting") || add.includes("planting");
+    assert.equal(wants, k === "kitchen" || k === "backyard", k);
+  }
+});
+
+test("an unknown or missing type falls back to the kitchen", () => {
+  assert.ok(buildPrompt("modern", "", 1, "pool").includes("Outdoor kitchen"));
+  assert.ok(buildPrompt("modern", "", 1).includes("Outdoor kitchen"));
+});
+
+test("free text cannot widen the project", () => {
+  const p = buildPrompt("modern", "add a grill and a pool", 1, "patio");
+  assert.ok(p.includes("Apply that only where it falls within the ADD list"));
+});
+
+test("the disclaimer is the wording that was asked for", () => {
+  assert.equal(DISCLAIMER,
+    "AI concept image — the built project will differ. Sizes and pricing come from the designer and the site walk.");
+});
+
+test("config lists the project types and the disclaimer", async () => {
+  const r = await (await snapConfig({}, new URL("https://x/api/snap/config"))).json();
+  assert.deepEqual(r.types.map(t => t.key), PROJECT_TYPE_KEYS);
+  assert.equal(r.disclaimer, DISCLAIMER);
 });

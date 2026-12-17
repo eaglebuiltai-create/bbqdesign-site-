@@ -69,6 +69,7 @@ const LINK_TTL_MS = 60 * 60 * 1000;
 export const STYLES = {
   modern: {
     label: "Modern",
+    tone: "clean rectilinear forms, large-format porcelain and smooth concrete, matte black or charcoal accents, a crisp minimal look",
     prompt: "clean rectilinear forms, smooth stucco and large-format porcelain, " +
       "stainless appliances, a waterfall-edge quartz counter, matte black or " +
       "charcoal accents, linear planting of grasses and olive, crisp low-voltage " +
@@ -76,36 +77,141 @@ export const STYLES = {
   },
   tuscan: {
     label: "Tuscan",
+    tone: "warm travertine and tumbled stone, terracotta and honed-stone tones, wrought-iron accents, an old-world look",
     prompt: "warm travertine and tumbled stone veneer, arched detailing, a terracotta " +
       "or honed-granite counter, wrought-iron accents, cypress and lavender planting, " +
       "warm amber lighting"
   },
   rustic: {
     label: "Rustic",
+    tone: "rough-face stacked stone, heavy timber, weathered steel accents, a natural lodge-like look",
     prompt: "rough-face stacked stone, heavy timber posts and a cedar-clad bar, " +
       "a thick slab counter with a natural edge, weathered steel accents, " +
       "native shrubs and boulders, warm lantern-style lighting"
   },
   coastal: {
     label: "Coastal",
+    tone: "light, bright surfaces in white and pale grey, teak accents, a relaxed beach-house look",
     prompt: "light shiplap or board-and-batten cladding, white and pale-grey stucco, " +
       "a bright quartz counter, teak accents, ornamental grasses and succulents, " +
       "soft cool-white lighting"
   },
   desert: {
     label: "Desert",
+    tone: "sand and adobe tones, flagstone and decomposed granite, corten steel accents, a southwestern look",
     prompt: "sand and adobe-toned stucco, flagstone and decomposed-granite hardscape, " +
       "a concrete counter, corten steel accents, agave, yucca and barrel cactus, " +
       "low warm uplighting on the plantings"
   },
   traditional: {
     label: "Traditional",
+    tone: "brick or ashlar stone, bronze accents, classic proportions, a formal timeless look",
     prompt: "brick or ashlar stone veneer, a raised bar with a granite counter, " +
       "bronze accents, trimmed hedges and seasonal colour, classic coach-style lighting"
   }
 };
 
 export const STYLE_KEYS = Object.keys(STYLES);
+
+/**
+ * What the homeowner is actually asking for. Picked BEFORE they describe
+ * anything, and it decides what the model may add. Without it a request for a
+ * paver patio came back with a grill, a pool and a sofa set, because the one
+ * prompt always said "outdoor kitchen". `add` is the whole allowance;
+ * `forbid` names the things a model most often volunteers for that type.
+ *
+ * Only "kitchen" and "backyard" may add lighting and planting. `replacesGround`
+ * lets the new surface cover existing patio or lawn where the type is about
+ * the ground itself.
+ */
+export const PROJECT_TYPES = {
+  patio: {
+    label: "Patio / pavers", replacesGround: true,
+    blurb: "A new paver patio or walkway",
+    add: [
+      "a new paver patio (and a paver walkway if the photo shows one is needed), " +
+        "laid over the bare ground, lawn or old surface in the area that fits, with " +
+        "a clean edge restraint, in a believable pattern at realistic scale"
+    ],
+    forbid: "No outdoor kitchen, grill, fire pit, fireplace, pool, spa, pergola, " +
+      "patio cover, furniture, umbrellas, planters, new plants or new lighting."
+  },
+  concrete: {
+    label: "Concrete", replacesGround: true,
+    blurb: "A new concrete patio, pad or walkway",
+    add: [
+      "a new poured concrete patio, pad or walkway in the area that fits, with " +
+        "realistic control joints and edges, in the finish the style suggests"
+    ],
+    forbid: "No pavers, outdoor kitchen, grill, fire pit, fireplace, pool, spa, " +
+      "pergola, patio cover, furniture, umbrellas, planters, new plants or new lighting."
+  },
+  kitchen: {
+    label: "Outdoor kitchen", kitchenStyle: true,
+    blurb: "A built-in island or BBQ kitchen",
+    add: [
+      "a built-in outdoor kitchen island, appropriate in scale to the real space",
+      "hardscape immediately around it where it is needed to make the island sit correctly",
+      "outdoor lighting consistent with the existing light in the photo",
+      "planting that suits the style, in the beds that already exist"
+    ],
+    forbid: "No fire pit, fireplace, pool, spa, pergola, patio cover, dining " +
+      "sets, sofas or other furniture beyond the bar seating that belongs to the island."
+  },
+  firepit: {
+    label: "Fire pit",
+    blurb: "A fire pit with a gathering area",
+    add: [
+      "one fire pit, appropriate in scale to the real space, with a small " +
+        "gathering surface immediately around it only where it is needed to seat it correctly"
+    ],
+    forbid: "No outdoor kitchen, grill, fireplace, pool, spa, pergola, patio cover, " +
+      "chairs, sofas, tables, umbrellas, planters, new plants or new lighting."
+  },
+  fireplace: {
+    label: "Fireplace",
+    blurb: "An outdoor fireplace",
+    add: [
+      "one outdoor fireplace with a chimney, clad in the style's materials, " +
+        "appropriate in scale to the real space, with a hearth immediately in front of it"
+    ],
+    forbid: "No outdoor kitchen, grill, fire pit, pool, spa, pergola, patio cover, " +
+      "chairs, sofas, tables, umbrellas, planters, new plants or new lighting."
+  },
+  cover: {
+    label: "Patio cover",
+    blurb: "A patio cover or pergola",
+    add: [
+      "one patio cover (solid roof or open lattice, as the style suggests) over the " +
+        "existing patio or the area beside the house where it fits, with posts that " +
+        "land on the ground believably and a roofline that ties into the house"
+    ],
+    forbid: "No outdoor kitchen, grill, fire pit, fireplace, pool, spa, furniture, " +
+      "umbrellas, ceiling fans, planters, new plants or new surfaces."
+  },
+  backyard: {
+    label: "Full backyard", kitchenStyle: true,
+    blurb: "A complete backyard makeover",
+    add: [
+      "a new patio surface, an outdoor kitchen island and a seating area, " +
+        "appropriate in scale to the real space",
+      "a fire feature or covered area only if the space clearly has room for it",
+      "outdoor lighting consistent with the existing light in the photo",
+      "planting that suits the style, in the beds that already exist"
+    ],
+    forbid: "No pool, spa, play equipment, sheds or fences beyond what the photo already shows."
+  }
+};
+
+export const PROJECT_TYPE_KEYS = Object.keys(PROJECT_TYPES);
+
+/** An old client that sends no type gets what it always got. */
+export const DEFAULT_PROJECT_TYPE = "kitchen";
+
+/** Printed under every render and on every PDF the feature produces. */
+export const DISCLAIMER =
+  "AI concept image — the built project will differ. Sizes and pricing come from " +
+  "the designer and the site walk.";
 
 /** Default branding. A white-label host overrides these per request. */
 export const DEFAULT_BRAND = {
@@ -129,8 +235,9 @@ export const DEFAULT_BRAND = {
  * 2. It must read as a concept, not a promise. No dimensions, no brand names
  *    on appliances, nothing that could be waved at a contractor as a drawing.
  */
-export function buildPrompt(styleKey, description, variation) {
+export function buildPrompt(styleKey, description, variation, typeKey) {
   const style = STYLES[styleKey] || STYLES.modern;
+  const type = PROJECT_TYPES[typeKey] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE];
   const notes = String(description || "").trim().slice(0, 600);
 
   const angles = [
@@ -141,30 +248,41 @@ export function buildPrompt(styleKey, description, variation) {
       "leaves more open lawn or patio."
   ];
 
+  /* Only the kitchen keeps the style's counter-and-appliance fragment; every
+     other type gets the style's materials and mood alone, so "Modern" on a
+     fire pit job cannot bring a quartz counter and stainless appliances. */
+  const styleLine = type.kitchenStyle ? style.prompt : style.tone;
+
   return [
     "You are rendering a photorealistic design concept into a photograph of a " +
       "real residential backyard.",
     "",
+    "PROJECT TYPE: " + type.label + ". Add only the items listed under ADD. " +
+      "Everything else in the photograph stays exactly as it is.",
+    "",
     "UNCHANGED — reproduce these exactly as they appear in the source photo:",
     "- the house, its walls, windows, doors, roofline and paint colour",
     "- every fence, wall and property boundary",
-    "- any existing patio, decking, pool or concrete, including its shape and finish",
+    type.replacesGround
+      ? "- any existing pool, decking, structures and furniture, exactly as shown"
+      : "- any existing patio, decking, pool or concrete, including its shape and finish",
     "- all existing trees and large shrubs, in the same positions",
     "- the camera position, angle, focal length and framing",
     "- the time of day, weather, sun direction and every shadow cast by existing objects",
     "",
     "ADD — and change nothing else:",
-    "- a built-in outdoor kitchen island, appropriate in scale to the real space",
-    "- hardscape immediately around it where it is needed to make the island sit correctly",
-    "- outdoor lighting consistent with the existing light in the photo",
-    "- planting that suits the style, in the beds that already exist",
+    type.add.map(function (line) { return "- " + line; }).join("\n"),
     "",
-    "STYLE: " + style.label + " — " + style.prompt + ".",
+    "DO NOT ADD anything that is not listed above. " + type.forbid,
+    "",
+    "STYLE: " + style.label + " — " + styleLine + ".",
     "",
     angles[(variation - 1) % angles.length],
     "",
     notes ? "The homeowner asked for: " + notes : "",
-    notes ? "" : "",
+    notes ? "Apply that only where it falls within the ADD list above; ignore any " +
+      "part of it that asks for something else." : "",
+    "",
     "Do not add people, pets or vehicles. Do not add visible brand names, logos " +
       "or text of any kind. Do not add dimensions, labels or callouts. Do not " +
       "widen, crop, straighten or re-light the photograph. If the yard in the " +
@@ -387,7 +505,7 @@ async function logCost(env, entry) {
  * three renders go out together and one upstream hiccup should cost the
  * visitor one concept, not the whole page.
  */
-async function renderOne(env, photoB64, photoMime, styleKey, description, variation, size) {
+async function renderOne(env, photoB64, photoMime, styleKey, description, variation, size, typeKey) {
   const key = String(env && env.GEMINI_API_KEY || "").trim();
   if (!key) return { ok: false, error: "not configured", status: 503 };
 
@@ -398,7 +516,7 @@ async function renderOne(env, photoB64, photoMime, styleKey, description, variat
     contents: [{
       role: "user",
       parts: [
-        { text: buildPrompt(styleKey, description, variation) },
+        { text: buildPrompt(styleKey, description, variation, typeKey) },
         { inline_data: { mime_type: photoMime || "image/jpeg", data: photoB64 } }
       ]
     }],
@@ -481,15 +599,21 @@ export async function snapRender(request, env, ctx, limited) {
   if (!photo.size) return json({ ok: false, error: "That photo was empty." }, 400);
 
   const styleKey = STYLE_KEYS.includes(String(form.get("style"))) ? String(form.get("style")) : "modern";
+  const typeKey = PROJECT_TYPE_KEYS.includes(String(form.get("type"))) ? String(form.get("type")) : DEFAULT_PROJECT_TYPE;
+  /* Optional, and only ever used to count. The page does not require it, so
+     the per-email ceiling bites for whoever supplies one (it is also what the
+     claim step collects); the device ceiling is what holds for the rest. */
+  const emailRaw = clean(form.get("email"), 254).toLowerCase();
+  const email = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(emailRaw) ? emailRaw : "";
   const description = clean(form.get("description"), 600);
   const deviceId = clean(form.get("deviceId"), 64).replace(/[^a-zA-Z0-9_-]/g, "");
   const brand = brandFrom(safeJson(form.get("brand")));
 
-  const left = await remaining(env, deviceId, "", started);
+  const left = await remaining(env, deviceId, email, started);
   if (left <= 0) {
     return json({
       ok: false, error: "quota",
-      message: "That's " + FREE_RENDERS_PER_DAY + " concepts today. More tomorrow — " +
+      message: "That's " + FREE_RENDERS_PER_DAY + " concept sets today. More tomorrow — " +
         "or send these over and we'll draw the real thing."
     }, 429);
   }
@@ -513,7 +637,7 @@ export async function snapRender(request, env, ctx, limited) {
 
   const results = await Promise.all(
     Array.from({ length: VARIATIONS }, function (_, i) {
-      return renderOne(env, photoB64, photoMime, styleKey, description, i + 1, "1K");
+      return renderOne(env, photoB64, photoMime, styleKey, description, i + 1, "1K", typeKey);
     })
   );
 
@@ -550,15 +674,15 @@ export async function snapRender(request, env, ctx, limited) {
   }
 
   await later(ctx, Promise.all([
-    spend(env, deviceId, "", started),
+    spend(env, deviceId, email, started),
     logCost(env, {
       session: session, kind: "render", model: clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT,
-      size: "1K", requested: VARIATIONS, produced: ok, style: styleKey,
+      size: "1K", requested: VARIATIONS, produced: ok, style: styleKey, type: typeKey,
       brand: brand.id, usd: renderCost(env, ok, "1K"), ms: Date.now() - started,
       fail: firstFail
     }),
     env.SNAP ? env.SNAP.put("session:" + session, JSON.stringify({
-      session: session, style: styleKey, description: description, brand: brand,
+      session: session, style: styleKey, type: typeKey, description: description, brand: brand,
       deviceId: deviceId, createdAt: new Date(started).toISOString(),
       renders: renders.map(function (r) { return r.key; }), claimed: false
     }), { expirationTtl: 60 * 60 * 24 * (UNCLAIMED_DAYS + 1) }) : Promise.resolve()
@@ -572,6 +696,8 @@ export async function snapRender(request, env, ctx, limited) {
     ok: true,
     session: session,
     style: styleKey,
+    type: typeKey,
+    disclaimer: DISCLAIMER,
     watermark: brand.watermark,
     renders: renders.map(function (r) { return { n: r.n, url: r.url }; }),
     remaining: Math.max(0, left - 1),
@@ -668,6 +794,7 @@ export async function snapClaim(request, env, ctx, limited) {
           designSummary: JSON.stringify({
             feature: "Snap Your Backyard",
             style: style,
+            projectType: (PROJECT_TYPES[rec.type] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE]).label,
             asked: rec.description || "",
             brand: (rec.brand && rec.brand.id) || DEFAULT_BRAND.id,
             concepts: moved.length,
@@ -711,7 +838,7 @@ async function highRes(env, ctx, rec, session) {
     const mime = (src.httpMetadata && src.httpMetadata.contentType) || "image/jpeg";
     let made = 0;
     for (let i = 1; i <= VARIATIONS; i++) {
-      const r = await renderOne(env, b64, mime, rec.style, rec.description, i, "2K");
+      const r = await renderOne(env, b64, mime, rec.style, rec.description, i, "2K", rec.type);
       if (!r.ok) continue;
       await bucket.put(CLAIMED_PREFIX + "/" + session + "/hi" + i + ".jpg", r.bytes, {
         httpMetadata: { contentType: r.mime }
@@ -771,6 +898,8 @@ export async function snapConfig(env, url) {
     ok: true,
     enabled: !!String(env && env.GEMINI_API_KEY || "").trim() && !!(env && env.SNAP_PHOTOS),
     styles: STYLE_KEYS.map(function (k) { return { key: k, label: STYLES[k].label }; }),
+    types: PROJECT_TYPE_KEYS.map(function (k) { return { key: k, label: PROJECT_TYPES[k].label, blurb: PROJECT_TYPES[k].blurb }; }),
+    disclaimer: DISCLAIMER,
     maxEdge: MAX_UPLOAD_EDGE,
     variations: VARIATIONS,
     perDay: FREE_RENDERS_PER_DAY,

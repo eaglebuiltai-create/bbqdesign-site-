@@ -90,6 +90,14 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .styles button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* ── description + voice ─────────────────────────────────── */
+.types{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.types button{background:var(--panel2);border:1px solid var(--line2);color:var(--muted);text-align:left;
+  border-radius:10px;padding:11px 12px;font:inherit;cursor:pointer;transition:.15s}
+.types button b{display:block;color:var(--txt);font-size:14.5px;font-weight:700}
+.types button span{display:block;font-size:12px;margin-top:2px}
+.types button:hover{border-color:#3E4552}
+.types button[aria-pressed=true]{background:#1C2025;border-color:var(--blue)}
+.render .cap{padding:7px 9px;font-size:11.5px;line-height:1.35;color:var(--dim);background:var(--panel2);cursor:default}
 .say{display:flex;gap:8px;align-items:flex-start}
 textarea{flex:1;background:#0A0F1A;border:1px solid var(--line2);color:var(--txt);border-radius:10px;
   padding:11px 12px;font:inherit;font-size:15px;resize:vertical;min-height:78px}
@@ -182,8 +190,8 @@ footer a{color:var(--muted)}
 <main class="wrap">
 
   <div class="lede">
-    <h1>Snap your backyard.<br><i>See the kitchen in it.</i></h1>
-    <p class="sub">Take one photo from where you'd stand to look at it. Pick a style.
+    <h1>Snap your backyard.<br><i>See it built.</i></h1>
+    <p class="sub">Take one photo from where you'd stand to look at it. Pick what you're building and a style.
       You'll get three concepts built into your own yard — your house, your fence, your trees.</p>
   </div>
 
@@ -207,15 +215,21 @@ footer a{color:var(--muted)}
     </div>
   </section>
 
-  <!-- 2 ─ style -->
+  <!-- 2 ─ project type -->
+  <section class="card" id="sType">
+    <div class="step"><b id="n2">2</b><h2>What are we building?</h2></div>
+    <div class="types" id="types" role="group" aria-label="Project type"></div>
+  </section>
+
+  <!-- 3 ─ style -->
   <section class="card" id="sStyle">
-    <div class="step"><b id="n2">2</b><h2>Pick a style</h2></div>
+    <div class="step"><b id="n3">3</b><h2>Pick a style</h2></div>
     <div class="styles" id="styles" role="group" aria-label="Style"></div>
   </section>
 
-  <!-- 3 ─ words -->
+  <!-- 4 ─ words -->
   <section class="card" id="sSay">
-    <div class="step"><b id="n3">3</b><h2>Anything you want in it? <span style="color:var(--dim);font-weight:400">Optional</span></h2></div>
+    <div class="step"><b id="n4">4</b><h2>Anything you want in it? <span style="color:var(--dim);font-weight:400">Optional</span></h2></div>
     <div class="say">
       <textarea id="desc" maxlength="600" placeholder="A built-in grill and a side burner, bar seating for four, a pizza oven on the end&hellip;"></textarea>
       <button class="mic" id="mic" type="button" title="Say it instead" aria-label="Record a description">&#127908;</button>
@@ -423,6 +437,55 @@ footer a{color:var(--muted)}
     });
   });
 
+  /* ── project type ──────────────────────────────────────────────────
+     Chosen before anything is described, and it decides what the model is
+     allowed to add. The server holds the real list (config.types); this
+     fallback only covers the moment before config arrives. */
+  var DISCLAIMER = "AI concept image \u2014 the built project will differ. Sizes and pricing come from the designer and the site walk.";
+  var projectType = null;
+  var FALLBACK_TYPES = [
+    { key: "patio", label: "Patio / pavers", blurb: "A new paver patio or walkway" },
+    { key: "concrete", label: "Concrete", blurb: "A new concrete patio, pad or walkway" },
+    { key: "kitchen", label: "Outdoor kitchen", blurb: "A built-in island or BBQ kitchen" },
+    { key: "firepit", label: "Fire pit", blurb: "A fire pit with a gathering area" },
+    { key: "fireplace", label: "Fireplace", blurb: "An outdoor fireplace" },
+    { key: "cover", label: "Patio cover", blurb: "A patio cover or pergola" },
+    { key: "backyard", label: "Full backyard", blurb: "A complete backyard makeover" }
+  ];
+  var HINTS = {
+    patio: "A herringbone pattern in warm grey, a curved walkway to the gate\u2026",
+    concrete: "A broom finish, a pad big enough for a table, a straight walkway\u2026",
+    kitchen: "A built-in grill and a side burner, bar seating for four, a pizza oven on the end\u2026",
+    firepit: "A round fire pit with a stone ring, set toward the back of the lawn\u2026",
+    fireplace: "A stacked-stone fireplace against the back wall, centred on the patio\u2026",
+    cover: "A solid roof over the patio, attached to the house, with two posts\u2026",
+    backyard: "A patio, a bar island, a place to sit by a fire\u2026"
+  };
+
+  function paintTypes(list) {
+    var box = $("types");
+    box.innerHTML = "";
+    list.forEach(function (t) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = "<b></b><span></span>";
+      b.firstChild.textContent = t.label;
+      b.lastChild.textContent = t.blurb || "";
+      b.setAttribute("aria-pressed", String(t.key === projectType));
+      b.addEventListener("click", function () {
+        projectType = t.key;
+        Array.prototype.forEach.call(box.children, function (c) {
+          c.setAttribute("aria-pressed", String(c === b));
+        });
+        $("n2").classList.add("done");
+        $("n2").innerHTML = "&#10003;";
+        $("desc").placeholder = HINTS[t.key] || "";
+        refreshGo();
+      });
+      box.appendChild(b);
+    });
+  }
+
   /* ── styles ────────────────────────────────────────────────────── */
   var FALLBACK_STYLES = [
     { key: "modern", label: "Modern" }, { key: "tuscan", label: "Tuscan" },
@@ -443,8 +506,8 @@ footer a{color:var(--muted)}
         Array.prototype.forEach.call(box.children, function (c) {
           c.setAttribute("aria-pressed", String(c === b));
         });
-        $("n2").classList.add("done");
-        $("n2").innerHTML = "&#10003;";
+        $("n3").classList.add("done");
+        $("n3").innerHTML = "&#10003;";
       });
       box.appendChild(b);
     });
@@ -526,6 +589,10 @@ footer a{color:var(--muted)}
 
     var c = document.createElement("canvas");
     wrap.appendChild(c);
+    var cap = document.createElement("div");
+    cap.className = "cap";
+    cap.textContent = DISCLAIMER;
+    wrap.appendChild(cap);
 
     var img = new Image();
     img.crossOrigin = "anonymous";
@@ -572,7 +639,7 @@ footer a{color:var(--muted)}
   }
 
   /* ── render ────────────────────────────────────────────────────── */
-  function refreshGo() { $("go").disabled = busy || !photoBlob; }
+  function refreshGo() { $("go").disabled = busy || !photoBlob || !projectType; }
 
   $("go").addEventListener("click", function () {
     if (!photoBlob || busy) return;
@@ -584,6 +651,7 @@ footer a{color:var(--muted)}
     var body = new FormData();
     body.append("photo", photoBlob, "yard.jpg");
     body.append("style", style);
+    body.append("type", projectType);
     body.append("description", $("desc").value.slice(0, 600));
     body.append("deviceId", deviceId);
     body.append("brand", JSON.stringify({
@@ -604,6 +672,7 @@ footer a{color:var(--muted)}
         session = d.session;
         renders = d.renders || [];
         if (d.watermark) BRAND.watermark = d.watermark;
+        if (d.disclaimer) DISCLAIMER = d.disclaimer;
         var grid = $("grid");
         grid.innerHTML = "";
         renders.forEach(function (r) { grid.appendChild(watermarked(r.url, r.n)); });
@@ -683,6 +752,7 @@ footer a{color:var(--muted)}
     var parcel = {
       session: session,
       style: style,
+      type: projectType,
       notes: $("desc").value.slice(0, 600),
       photo: (claimedRenders && claimedRenders[0] && claimedRenders[0].url) ||
              (renders[0] && renders[0].url) || "",
@@ -722,6 +792,8 @@ footer a{color:var(--muted)}
   function boot(cfg) {
     applyBrand();
     paintStyles((cfg && cfg.styles && cfg.styles.length) ? cfg.styles : FALLBACK_STYLES);
+    paintTypes((cfg && cfg.types && cfg.types.length) ? cfg.types : FALLBACK_TYPES);
+    if (cfg && cfg.disclaimer) DISCLAIMER = cfg.disclaimer;
     if (cfg && cfg.maxEdge) MAX_EDGE = cfg.maxEdge;
     if (cfg && cfg.retentionDays) $("retDays").textContent = String(cfg.retentionDays);
     if (cfg && cfg.enabled === false) {
