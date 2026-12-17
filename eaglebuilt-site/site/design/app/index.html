@@ -714,6 +714,7 @@ input[type=range]{width:100%;accent-color:var(--blue)}
   border:1px solid var(--line);color:var(--txt);font:inherit;font-size:12px;
   font-weight:650;cursor:pointer;transition:.13s}
 .islandBtn:hover{background:#16253A;border-color:#33507A}
+.islandBtn.on{background:linear-gradient(180deg,#22406b,#182E4E);color:#fff;border-color:#3A5A85}
 .islandBtn.drop{background:transparent;border-color:#24344E;color:#7B8EA8;
   font-weight:600;margin-top:6px}
 .islandBtn.drop:hover{border-color:#6B3038;color:#D98A92;background:#1A1016}
@@ -1441,6 +1442,9 @@ window.EB_SAMPLES = [
             </div>
             <div class="islandHint">4&apos;6&quot; is the EagleBuilt standard &mdash; room to
               open a door and still walk behind somebody at the bar.</div>
+            <button type="button" class="islandBtn" id="btnMoveIsland" style="margin-top:7px">Move whole island: off</button>
+            <div class="islandHint">On, dragging any piece carries its whole island
+              across the plan. Off, you drag pieces one at a time as usual.</div>
             <button type="button" class="islandBtn drop" id="btnDropIsland">Remove the bar island</button>
           </div>
         </div>
@@ -5938,6 +5942,17 @@ stage.addEventListener("pointerdown", e => {
   const hit = hitTest(wx, wy);
   if (hit){
     S.sel = hit.id;
+    /* "I just want to be able to drop it and move around" -- with Move island
+       on, grabbing any piece carries its whole island. Off, it is the normal
+       single-piece drag, so rearranging a run is unchanged. */
+    const mvRun = (S.moveIsland && hasSecond())
+      ? runs().find(r => r.mods.some(m => m.id === hit.id)) : null;
+    if (mvRun){
+      drag = { mode:"island", wx0:wx, wy0:wy, moved:false,
+               from: mvRun.mods.map(m => ({ id:m.id, x:m.x, y:m.y })) };
+      refresh();
+      return;
+    }
     drag = { mode:"mod", id:hit.id, dx: hit.x - wx, dy: hit.y - wy, moved:false };
     refresh();
   } else if (PLAN_IMG.img && !PLAN_IMG.locked && overPlanImg(wx, wy)){
@@ -6027,6 +6042,20 @@ stage.addEventListener("pointermove", e => {
     draw2d(); renderQuote(); syncSelBar();
     return;
   }
+  if (drag.mode === "island"){
+    const [wx, wy] = S2W(px, py);
+    /* No snap() here. Edge-snapping each piece against the island it is
+       being carried past would tear the run apart. */
+    const dx = Math.round((wx - drag.wx0) * 2) / 2;
+    const dy = Math.round((wy - drag.wy0) * 2) / 2;
+    drag.from.forEach(o => {
+      const m = S.mods.find(x => x.id === o.id);
+      if (m){ m.x = o.x + dx; m.y = o.y + dy; }
+    });
+    drag.moved = true;
+    draw2d(); renderQuote();
+    return;
+  }
   if (drag.mode === "mod"){
     const m = S.mods.find(x => x.id === drag.id); if (!m) return;
     const [wx, wy] = S2W(px, py);
@@ -6083,7 +6112,7 @@ const endDrag = e => {
     const hit = elHitTest(e.clientX - r.left, e.clientY - r.top);
     S.sel = hit ? hit.id : null;
     refresh();
-  } else if (drag && (drag.mode === "mod" || drag.mode === "size")){
+  } else if (drag && (drag.mode === "mod" || drag.mode === "size" || drag.mode === "island")){
     if (drag.moved) padRuns();
     refresh();
   }
@@ -9523,6 +9552,7 @@ function removeSecondIsland(){
   const ids = new Set(H[H.length - 1].mods.map(m => m.id));
   S.mods = S.mods.filter(m => !ids.has(m.id));
   S.active = 0;
+  S.moveIsland = false;
   refresh(); fit();
 }
 
@@ -9547,6 +9577,11 @@ function syncIsland(){
   none.hidden = on;
   got.hidden  = !on;
   if (!on) return;
+  const mv = $("#btnMoveIsland");
+  if (mv){
+    mv.textContent = "Move whole island: " + (S.moveIsland ? "ON" : "off");
+    mv.classList.toggle("on", !!S.moveIsland);
+  }
   if (document.activeElement !== $("#inAisle"))
     $("#inAisle").value = ftIn(currentAisle());
   $$("#islandPick button").forEach(b =>
@@ -9555,6 +9590,12 @@ function syncIsland(){
 
 $("#btnAddIsland").onclick  = addSecondIsland;
 $("#btnDropIsland").onclick = removeSecondIsland;
+$("#btnMoveIsland").onclick = () => {
+  S.moveIsland = !S.moveIsland;
+  syncIsland();
+  toast(S.moveIsland ? "Drag any piece to move its whole island"
+                     : "Back to moving one piece at a time");
+};
 $("#islandPick").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
