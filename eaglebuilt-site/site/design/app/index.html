@@ -708,6 +708,16 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 .jobMsg.ok{color:#8BD9AE}
 .jobMsg.err{color:#FF9DB0}
 .jobOver{color:#8BD9AE;font-size:12px;margin-top:4px}
+/* Second island — John, 2026-12-17. A cook island against the wall and a
+   bar island across an aisle in front of it. */
+.islandBtn{width:100%;padding:9px 10px;border-radius:7px;background:#111C2C;
+  border:1px solid var(--line);color:var(--txt);font:inherit;font-size:12px;
+  font-weight:650;cursor:pointer;transition:.13s}
+.islandBtn:hover{background:#16253A;border-color:#33507A}
+.islandBtn.drop{background:transparent;border-color:#24344E;color:#7B8EA8;
+  font-weight:600;margin-top:6px}
+.islandBtn.drop:hover{border-color:#6B3038;color:#D98A92;background:#1A1016}
+.islandHint{font-size:10.5px;color:#5F7391;line-height:1.5;margin-top:6px}
 </style>
 <script type="module">
 /* Voice layout commands and the command log, shared with the Talon studio */
@@ -1405,6 +1415,34 @@ window.EB_SAMPLES = [
             </div>
           </div>
           <div id="sizeNote" style="font-size:10.5px;color:#5F7391;line-height:1.5"></div>
+        </div>
+
+        <!-- A second island. The engine, the plan and the pricing already
+             understood two detached runs; what was missing was a way in that
+             was not a drag in 2D. On a phone a tap always ran through
+             autoPlace(), which pins the piece to the last one's centreline. -->
+        <div class="grp" id="grpSecond">
+          <h4>Second island</h4>
+          <div id="secondNone">
+            <button type="button" class="islandBtn" id="btnAddIsland">Add a bar island in front</button>
+            <div class="islandHint">A separate island across an aisle from the cook
+              island &mdash; two slabs, one mobilisation. It bills by the foot with
+              no second setup charge.</div>
+          </div>
+          <div id="secondOn" hidden>
+            <div class="islandHint" style="margin:0 0 6px">Pieces you tap land on the island picked here.</div>
+            <div class="presets" id="islandPick">
+              <button type="button" data-i="0" title="The cook island, against the wall">Cook</button>
+              <button type="button" data-i="1" title="The bar island in front">Bar island</button>
+            </div>
+            <div class="field" style="margin-top:7px">
+              <label>Aisle between them</label>
+              <input type="text" id="inAisle" spellcheck="false" title="Type 4'6&quot;, 54 or 4ft 6">
+            </div>
+            <div class="islandHint">4&apos;6&quot; is the EagleBuilt standard &mdash; room to
+              open a door and still walk behind somebody at the bar.</div>
+            <button type="button" class="islandBtn drop" id="btnDropIsland">Remove the bar island</button>
+          </div>
         </div>
 
         <div class="grp">
@@ -3082,8 +3120,13 @@ function autoPlace(k){
   const c = BYKEY[k];
   if (!S.mods.length){ const m = addModule(k, 0, 0); padRuns(); fit(); return m; }
   const b = bounds(0);
-  const yRef = S.mods[S.mods.length-1].y;
-  const m = addModule(k, b.x1 + c.w/2, yRef);
+  /* With two islands a tap lands on the one that is SELECTED, not on
+     whichever piece happened to be added last. activeRun() is null while
+     there is only one island, so that case is untouched. */
+  const act = activeRun();
+  const yRef = act ? act.mods[0].y        : S.mods[S.mods.length-1].y;
+  const xRef = act ? runRight(act) + c.w/2 : b.x1 + c.w/2;
+  const m = addModule(k, xRef, yRef);
   padRuns();
   fit();
   return m;
@@ -5732,6 +5775,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function refresh(){
+  try { if (typeof syncIsland === "function") syncIsland(); } catch (e) {}
   /* The box quotes what the tool currently says, so it has to follow edits.
      Guarded because refresh() runs long before the job code is defined. */
   try { if (typeof syncJobBox === "function") syncJobBox(); } catch (e) {}
@@ -9403,6 +9447,132 @@ function fillerGaps(list){
   });
   return { insert, widen };
 }
+
+/* ── A second island ──────────────────────────────────────────────────────
+   John, 2026-12-17: "trying to create a barbecue island and then a front
+   island in front of it ... I can't just drop another bar island in front",
+   then "be able to drop a second island in design". His sketch: the cook
+   island against the garage wall, a bar island 4'6" in front of it.
+
+   None of the engine needed changing. runs() already groups modules by
+   centreline, islandLegLabel() already says "10' + 10' islands" for two
+   detached runs, and baseCost() already bills the SUMMED feet with one
+   setup -- which is what he wants ("no set up on slab 2"). The only thing
+   missing was a way in. A drag in 2D Plan reached it and nothing else did:
+   a tap runs through autoPlace(), which pins the new piece to the last
+   piece's centreline, so on a phone -- where most of the traffic is -- a
+   second island could not be created at all.                             */
+const AISLE_DEFAULT = 54;              // 4'6", his number
+
+function hRuns(){
+  return runs().filter(r => r.horiz).sort((a, b) => a.mods[0].y - b.mods[0].y);
+}
+function hasSecond(){ return hRuns().length > 1; }
+
+/* The island a tap lands on. Returns null while there is only one, so a
+   single-island design goes down exactly the path it did before. */
+function activeRun(){
+  const H = hRuns();
+  if (H.length < 2) return null;
+  return H[Math.min(S.active || 0, H.length - 1)];
+}
+function runLeft(run){
+  return run.mods.reduce((x, m) => Math.min(x, m.x - modWidth(m) / 2),  1e9);
+}
+function runRight(run){
+  return run.mods.reduce((x, m) => Math.max(x, m.x + modWidth(m) / 2), -1e9);
+}
+function ftIn(inch){
+  const f = Math.floor(inch / 12), i = Math.round(inch - f * 12);
+  if (!f) return inch + '"';
+  return (i ? f + "' " + i + '"' : f + "'");
+}
+
+/* Read the aisle off the DRAWING, never off S.aisle. A shared link and a
+   saved design carry the module coordinates but not this setting, so
+   trusting the setting would print 4'6" over a design actually built at 3'. */
+function currentAisle(){
+  const H = hRuns();
+  if (H.length < 2) return S.aisle || AISLE_DEFAULT;
+  return Math.round((H[1].mods[0].y - H[0].mods[0].y - (S.depth || 32)) * 2) / 2;
+}
+function addSecondIsland(){
+  const H = hRuns();
+  if (!H.length){ toast("Draw the cook island first"); return; }
+  if (H.length > 1){ toast("There is already a second island"); return; }
+  const back = H[0];
+  const len  = back.len;
+  const x0   = runLeft(back);
+  const y    = back.mods[0].y + (S.depth || 32) + (S.aisle || AISLE_DEFAULT);
+  /* run48 is the flex "Cabinet Run", so one piece stretches to the whole
+     length rather than a row of cabinets he then has to tidy up. */
+  const m = addModule("run48", x0 + len / 2, y, true);
+  m.cw = len;
+  /* snap() ran against the unstretched 48" default, so re-seat it. */
+  m.x = x0 + len / 2;
+  m.y = y;
+  S.active = 1;
+  S.aisle = S.aisle || AISLE_DEFAULT;
+  refresh(); fit();
+  toast("Bar island added " + ftIn(S.aisle) + " in front");
+}
+
+function removeSecondIsland(){
+  const H = hRuns();
+  if (H.length < 2) return;
+  const ids = new Set(H[H.length - 1].mods.map(m => m.id));
+  S.mods = S.mods.filter(m => !ids.has(m.id));
+  S.active = 0;
+  refresh(); fit();
+}
+
+/* Moves the FRONT island only. The cook island is the one against the wall,
+   so it is the one that must not wander. */
+function setAisle(inches){
+  const v = clamp(inches, 0, 360);
+  S.aisle = v;
+  const H = hRuns();
+  if (H.length > 1){
+    const back = H[0], front = H[H.length - 1];
+    const dy = (back.mods[0].y + (S.depth || 32) + v) - front.mods[0].y;
+    if (dy) front.mods.forEach(m => { m.y += dy; });
+  }
+  syncIsland(); refresh();
+}
+
+function syncIsland(){
+  const none = $("#secondNone"), got = $("#secondOn");
+  if (!none || !got) return;
+  const on = hasSecond();
+  none.hidden = on;
+  got.hidden  = !on;
+  if (!on) return;
+  if (document.activeElement !== $("#inAisle"))
+    $("#inAisle").value = ftIn(currentAisle());
+  $$("#islandPick button").forEach(b =>
+    b.classList.toggle("on", +b.dataset.i === (S.active || 0)));
+}
+
+$("#btnAddIsland").onclick  = addSecondIsland;
+$("#btnDropIsland").onclick = removeSecondIsland;
+$("#islandPick").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  S.active = +b.dataset.i;
+  syncIsland();
+});
+$("#inAisle").addEventListener("change", e => {
+  const v = parseLen(e.target.value);
+  if (v != null) setAisle(v); else syncIsland();
+});
+$("#inAisle").addEventListener("keydown", e => {
+  if (e.key === "Enter") e.target.blur();
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown"){
+    e.preventDefault();
+    setAisle(currentAisle() + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 6 : 1));
+  }
+});
+
 function padRuns(){
   let added = 0;
   for (let r = 0; r < runs().length; r++){
@@ -10261,6 +10431,7 @@ let LOGO_DATA = "";
     /* The job override, exposed so it can be driven in a test the same way
        the CRM drives it. */
     loadJob, saveJob, clearJob, jobToolNumbers, job:()=>JOB,
+    addSecondIsland, removeSecondIsland, setAisle, hRuns, activeRun,
     setClient:(id,name)=>{ CLIENT={id,name}; syncClientRow(); } };
 })();
 </script>
