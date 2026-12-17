@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-17 · 114 |
-| **Live on eaglebuilt.ai** | 2026-12-17 · 114 ✅ |
+| **Latest built** | 2026-12-17 · 115 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 115 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -46,6 +46,9 @@ under each reply — flags the last command and puts the design back. Failed and
 flagged commands also go to the EAGLE_MISSES log tagged with the site. Open the
 designer once with `?log` and an **Export failed commands** button stays on that
 device; the file it saves has a CASE line per command for `src/voice-cases.json`.
+
+Build 115 adds **Copy log** and **Clear log** to the top bar (with `?log`), the
+same as the Talon studio: copy, paste into a message.
 
 Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
 
