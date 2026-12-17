@@ -2025,39 +2025,26 @@ function isAbove(c){ return c.mount === "top" || c.mount === "counter"; }
    Edit these numbers and the whole construction quote follows.
    ========================================================================== */
 const BUILD = {
-  /* The island build is a fixed cost plus a per-foot cost, not a flat rate.
-     Mobilisation, layout, shoring, the pour setup and cleanup are the same work
-     on an 8-footer as on a 12, so a flat $/lf underprices every small job.
+  /* The island build rates themselves are NOT here. They are per frame type,
+     on the FRAMES rows below, and baseCost() reads them through frameSpec().
+     This object used to carry baseSetup / baseLf / baseMin as well, which
+     nothing priced from -- a second copy of a money number that would quote
+     wrong the first time somebody edited one and not the other. Removed
+     2026-12-17. The lines below are the add-ons, which are frame-independent.
 
-     baseLf went 275 -> 500 on 2026-12-16, John's call, the same day the price
-     came off the page. His reasoning: with no figure on screen there is nothing
-     to anchor a visitor to, so the tool can quote what the work is actually
-     worth instead of what a stranger would tolerate seeing before anyone has
-     spoken to them. The old rate was set to survive being read cold.
-
-     Where the curve lands now: 8 lf is $7,300, which is $913/lf. 12 lf is
-     $9,300, or $775/lf. 17.5 lf is $12,050, or $689/lf. Raising baseSetup
-     lifts the whole curve; raising baseLf tilts it toward the long islands. */
-  baseSetup:  3300,   // fixed, per island — trip, layout, shoring, pour setup, cleanup
-  baseLf:      500,   // CMU island w/ color concrete countertop + stucco, per linear ft ON TOP
-  baseMin:    6000,   // minimum island build. At $500/lf the curve passes this at 5.4 lf, so
-                      // it now only binds on very short runs — it used to hold out to 9.8 lf.
-  /* John's three rates, 2026-12-17, are per linear foot of finished island and
-     are read off the top of the curve, not out of a tier table:
+     John's rates, 2026-12-17, per linear foot of finished island:
 
        plain island          $500/lf
        with a flush bar      $600/lf
        with a raised bar     $700/lf   <- his go-to
 
-     So the bar lines below are the difference, not the whole rate: +100 for a
-     flush cantilever, +200 for a raised bar. $500 is a floor rather than a
-     flat rate -- baseSetup lifts every short island above it, and the
-     effective rate falls back toward 500 as the island gets longer, reaching
-     $533/lf at 100 lf and never going under.
+     The two bar lines are the DIFFERENCE, not the whole rate: +100 flush,
+     +200 raised, picked on bar rise. They are floors rather than flat rates --
+     the per-island setup lifts every short island above them, and the
+     effective rate falls back toward them as the island gets longer.
 
-     Electrical, plumbing and the installs are NOT in these numbers. They are
-     the separate lines further down -- outlets, sink install, gas flex, the
-     mount and the haul-off -- and they are added on top, which is how John
+     Electrical, plumbing and the installs are not in any of those numbers.
+     They are the separate lines below and are added on top, which is how John
      quotes it. */
   barLf:       200,   // raised bar backsplash with electrical outlets, per linear ft
   overhangLf:  100,   // flush cantilever on a low bar, per linear ft. Poured
@@ -2155,11 +2142,16 @@ const FRAMES = [
      CMU". The trip, layout, forming, shoring, pour and cleanup do not change;
      what is cheaper is standing the wall, so the saving sits in the per-foot
      rate rather than the fixed cost.
-     Note the $475/lf figure John quoted is the LONG-ISLAND rate, not a 12 ft
-     one: 3300 + 12x200 = $5,700 falls under the $6,000 minimum, so steel stud
-     does not clear the floor until about 13.5 lf. That is deliberate — the
-     minimum is his calendar, and a small deck island still takes the day. */
-  { k:"stud", n:"Steel stud",  p:0, setup:3300, lf:200, min:6000,
+
+     375 is 75% of the CMU rate, John's answer on 2026-12-17 when asked what
+     stud should be after CMU went to 500. Keep it as a fraction of CMU if CMU
+     moves again — he set the ratio, not the number.
+
+     At 375 steel stud clears the $6,000 minimum at 7.2 lf. The old $200 rate
+     did not clear it until 13.5 lf, so short stud jobs that used to sit on the
+     floor now price on the curve: a 12 ft stud island is $7,800 rather than
+     the $6,000 minimum it used to fall back to. */
+  { k:"stud", n:"Steel stud",  p:0, setup:3300, lf:375, min:6000,
     note:"For wood decks and tight spots. About a fifth of the weight." }
 ];
 function frameSpec(){ return FRAMES.find(f => f.k === S.frame) || FRAMES[0]; }
@@ -8027,7 +8019,7 @@ function sendLead(){
        worth money, it is just worth it to somebody else. */
     ...(atBaseMin(q2.runLf)
       ? ["", ">> PARTNER HANDOFF — " + q2.runLf.toFixed(1) +
-         " lf, under our " + money(BUILD.baseMin) + " island minimum."]
+         " lf, under our " + money(frameSpec().min) + " island minimum."]
       : []),
     "",
     "Full schedule below; the design link reopens their exact island."
