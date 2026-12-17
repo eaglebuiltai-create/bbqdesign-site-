@@ -144,6 +144,8 @@
         hint:"Backsplash wall with outlets. On top of the foot rate above, not instead of it." }
     ],
     extras: [
+      { path:"build.veneerIncludedSqft", label:"Veneer already in the foot rate", pre:"$", post:"/sq ft", min:0, max:500,
+        hint:"A finish at or under this comes with the build. A dearer one charges only the difference. Today every veneer is $35 except flagstone at $38. Set it to 0 to charge veneer in full again." },
       { path:"build.stoneSqft",   label:"Stone or tile veneer", pre:"$", post:"/sq ft", min:0, max:500, hint:"" },
       { path:"build.paintLf",     label:"Paint the stucco", pre:"$", post:"/lf", min:0, max:500, hint:"" },
       { path:"build.outlet",      label:"Electrical outlet", pre:"$", post:" ea", min:0, max:2000, hint:"" },
@@ -296,7 +298,7 @@
       for (const k of ["cmu", "stud"]) {
         baked.frames[k] = { setup: frame(k, "setup"), lf: frame(k, "lf"), min: frame(k, "min") };
       }
-      for (const key of ["barLf","overhangLf","stoneSqft","paintLf","outlet","sinkInstall",
+      for (const key of ["barLf","overhangLf","stoneSqft","veneerIncludedSqft","paintLf","outlet","sinkInstall",
                          "gasFlex","mountSmall","mountLarge","mountSplitLf","trashRun","defaultOutlets"]) {
         baked.build[key] = grab(new RegExp("\\b" + key + ":\\s*(\\d+)"));
       }

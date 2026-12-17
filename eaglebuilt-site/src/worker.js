@@ -684,6 +684,7 @@ const PRICE_LIMITS = {
   "frames.stud.min":    [0, 100000],
   "build.barLf":        [0, 2000],
   "build.overhangLf":   [0, 2000],
+  "build.veneerIncludedSqft": [0, 500],
   "build.stoneSqft":    [0, 500],
   "build.paintLf":      [0, 500],
   "build.outlet":       [0, 2000],

@@ -2086,6 +2086,19 @@ const BUILD = {
      Electrical, plumbing and the installs are not in any of those numbers.
      They are the separate lines below and are added on top, which is how John
      quotes it. */
+  /* John, 2026-12-17: "rate is based on elect and upgraded brick and white
+     concrete". So the per-foot rate already carries a veneer allowance and
+     the electrical -- they are not extras on top of it, and charging them
+     again was double billing. His own 16 ft test island was quoting $17,969
+     when it should have been $13,670.
+
+     The allowance is a rate he can move, not a hardcoded assumption: a finish
+     at or under it is included, and a dearer one charges only the difference.
+     Every veneer in FINISHES is $35 except flagstone at $38, so today that
+     means brick, ledgestone, fieldstone and porcelain come with the build and
+     flagstone adds $3/sq ft. Set it to 0 to go back to charging veneer in
+     full. */
+  veneerIncludedSqft: 35,
   barLf:       200,   // raised bar backsplash with electrical outlets, per linear ft
   overhangLf:  100,   // flush cantilever on a low bar, per linear ft. Poured
                       // monolithic — rebar extended out of the CMU and bent into the
@@ -2093,7 +2106,8 @@ const BUILD = {
                       // No brackets. A granite cantilever is a different animal.
   stoneSqft:    35,   // manufactured stone veneer, add per sq ft
   paintLf:      10,   // painting stucco, per linear ft
-  outlet:      135,   // each electrical outlet
+  outlet:        0,   // included in the per-foot rate, see veneerIncludedSqft above.
+                      // Set above 0 to charge per outlet again.   // each electrical outlet
   sinkInstall: 350,   // each sink
   gasFlex:      40,   // gas flex line, each grill / burner / griddle / oven
   mountSmall:  400,   // mount equipment, small island
@@ -5242,6 +5256,10 @@ function priceIt(){
   const fin = FINISHES.find(f => f.k === S.finish);
   let bSub = 0;
   const add = (l, v, note) => { if (v > 0){ bSub += v; build.push({ l, v, note }); } };
+  /* Scope that is already paid for inside the per-foot rate. It carries no
+     money but it is still work somebody has to do, so it stays on the
+     schedule rather than vanishing because it is free. */
+  const incl = (l, note) => { build.push({ l, v: 0, note }); };
 
   const R = runs();
   const runLf = R.reduce((a, r) => a + r.len, 0) / 12;      // island length along the runs
@@ -5261,12 +5279,22 @@ function priceIt(){
       add(S.bar.rise > 0 ? "High bar backsplash w/ outlets" : "Flush bar overhang at counter height",
           barLf * (S.bar.rise > 0 ? BUILD.barLf : BUILD.overhangLf),
           barLf.toFixed(1) + " lf @ " + money(S.bar.rise > 0 ? BUILD.barLf : BUILD.overhangLf) + "/lf");
-    if (fin.p > 0)
-      add(fin.n, t.veneerSqft * fin.p, t.veneerSqft.toFixed(0) + " sq ft @ " + money(fin.p) + "/sq ft");
+    if (fin.p > 0){
+      const over = Math.max(0, fin.p - (BUILD.veneerIncludedSqft || 0));
+      if (over > 0)
+        add(fin.n, t.veneerSqft * over, t.veneerSqft.toFixed(0) + " sq ft @ " + money(over) +
+            "/sq ft over the included finish");
+      else
+        incl(fin.n, t.veneerSqft.toFixed(0) + " sq ft, in the build rate");
+    }
     if (S.addons.paint)
       add("Paint the stucco", runLf * BUILD.paintLf, runLf.toFixed(1) + " lf @ " + money(BUILD.paintLf) + "/lf");
-    if (S.outlets > 0)
-      add("Electrical outlets", S.outlets * BUILD.outlet, S.outlets + " @ " + money(BUILD.outlet) + " ea");
+    if (S.outlets > 0){
+      if (BUILD.outlet > 0)
+        add("Electrical outlets", S.outlets * BUILD.outlet, S.outlets + " @ " + money(BUILD.outlet) + " ea");
+      else
+        incl("Electrical outlets", S.outlets + " in the build rate");
+    }
     if (gasCount > 0)
       add("Gas flex lines", gasCount * BUILD.gasFlex, gasCount + " @ " + money(BUILD.gasFlex) + " ea");
     if (sinkCount > 0)
@@ -5440,7 +5468,7 @@ function renderQuote(){
         : `<div class="ql sub"><span style="color:#5F7391">Freight and set included</span><b style="color:#5F7391">\u2713</b></div>`);
   } else if (CONFIG.buildPriceOnSite){
     host.innerHTML = (q.build.length
-      ? q.build.map(l => `<div class="ql"><span>${l.l}${l.note ? `<br><i class="sku">${l.note}</i>` : ""}</span><b>${money(l.v)}</b></div>`).join("")
+      ? q.build.map(l => `<div class="ql"><span>${l.l}${l.note ? `<br><i class="sku">${l.note}</i>` : ""}</span><b>${l.v > 0 ? money(l.v) : "included"}</b></div>`).join("")
       : '<div class="ql" style="color:#5F7391">No construction items yet</div>') +
       `<div class="ql sub"><span>Construction subtotal</span><b>${money(q.bSub)}</b></div>` +
       (CONFIG.installPct ? `<div class="ql"><span>Labor &amp; install (${Math.round(CONFIG.installPct*100)}%)</span><b>${money(q.bLabor)}</b></div>`
@@ -7725,7 +7753,7 @@ function specText(){
   L.push("-".repeat(64));
   q.build.forEach(l => {
     L.push("  " + l.l.slice(0,50).padEnd(52) +
-      (CONFIG.buildPriceOnSite ? money(l.v) : "included").padStart(10));
+      (CONFIG.buildPriceOnSite && l.v > 0 ? money(l.v) : "included").padStart(10));
     const ln = CONFIG.buildPriceOnSite ? l.note : scopeNote(l.note);
     if (ln) L.push("      " + ln);
   });
