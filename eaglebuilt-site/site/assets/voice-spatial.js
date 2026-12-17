@@ -11,7 +11,7 @@
  * The studio keeps a copy at app/voice-spatial.js. Edit this one, then copy.
  */
 
-export const VOICE_SPATIAL_BUILD = "spatial-r1 2026-12-17";
+export const VOICE_SPATIAL_BUILD = "spatial-r2 2026-12-17";
 
 /* Spoken word -> piece type. `say` is how a reply names it. Longer phrases are
    listed with their short forms so "side burner" is one mention, not two. */
@@ -41,10 +41,12 @@ export function nameOf(piece) {
   return piece ? (SAY[piece.type] || piece.label || "piece") : "piece";
 }
 
+const noSuch = name => /s$/.test(name) ? "There are no " + name : "There is no " + name;
+
 function clean(text) {
   let t = " " + String(text || "").toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9'\s-]/g, " ").replace(/-/g, " ").replace(/\s+/g, " ").trim() + " ";
   /* what the microphone writes instead of what was said */
-  t = t.replace(/\bdrill\b/g, "grill").replace(/\b(?:fridgerator|frigerator|refrigerate|refridgerator)\b/g, "refrigerator")
+  t = t.replace(/\bdrill\b/g, "grill").replace(/\b(?:sync|synch|zinc)\b/g, "sink").replace(/\b(?:fridgerator|frigerator|refrigerate|refridgerator)\b/g, "refrigerator")
     .replace(/\b(move|slide|shift|put|place|bring) at\b/g, "$1 it")
     .replace(/\b(?:opposite|far|otherside|other) side\b/g, "other side").replace(/\botherside\b/g, "other side")
     .replace(/\bin between\b/g, "between").replace(/\bin the middle of\b/g, "between")
@@ -256,7 +258,7 @@ export function spatial(text, layout, opts) {
       used.push(id); A = { hit: find(layout, id) }; B = resolve(names[0], "ref");
     } else return null;
     for (const [got, slot] of [[A, "item"], [B, "ref"]]) {
-      if (got.none) return fail("There is no " + got.none + " in the design.");
+      if (got.none) return fail(noSuch(got.none) + " in the design.");
       if (got.ask) return asking(got.ask, { slot });
     }
     const runs = copyRuns(layout);
@@ -268,10 +270,13 @@ export function spatial(text, layout, opts) {
       action: { action: "swap", item: tag(layout, a), reference: tag(layout, b) } };
   }
 
+  /* one run has no other leg: "to the other side" is the other end of it */
+  if (rel.name === "to_run" && rel.groups[0] === "other" && layout.runs.length === 1) { rel.name = "end"; rel.groups = ["other"]; }
+
   const S = subjectOf();
   if (S.skip) return null;
   if (S.say) return fail(S.say);
-  if (S.none) return fail("There is no " + S.none + " in the design.");
+  if (S.none) return fail(noSuch(S.none) + " in the design.");
   if (S.ask) return asking(S.ask, { slot: "item" });
   const s = S.hit.piece, sName = nameOf(s);
   const be = /s$/.test(sName) ? " are " : " is ";
@@ -327,14 +332,14 @@ export function spatial(text, layout, opts) {
   /* everything left is placed against a reference piece */
   if (!tail.length) return fail("Next to which piece? Try: move the " + sName + " to the other side of the grill.");
   const R = resolve(tail[0], "ref");
-  if (R.none) return fail("There is no " + R.none + " in the design to put it beside.");
+  if (R.none) return fail(noSuch(R.none) + " in the design to put it beside.");
   if (R.ask) return asking(R.ask, { slot: "ref" });
   const r = R.hit.piece, rName = nameOf(r);
 
   if (rel.name === "between") {
     if (tail.length < 2) return fail("Between the " + rName + " and what?");
     const R2 = resolve(tail[tail.length - 1], "ref2");
-    if (R2.none) return fail("There is no " + R2.none + " in the design to put it between.");
+    if (R2.none) return fail(noSuch(R2.none) + " in the design to put it between.");
     if (R2.ask) return asking(R2.ask, { slot: "ref2" });
     const r2 = R2.hit.piece;
     const run = runOf(runs, r.id);
@@ -373,6 +378,66 @@ export function spatial(text, layout, opts) {
     { relation: rel.name, reference: tag(layout, r.id), side });
 }
 
+/**
+ * "Add a refrigerator between the grill and the side burner": an add that also
+ * says where. Returns the two halves, { what, where }, or null. The designer
+ * adds `what` with its own rules, then hands "move it " + where to spatial().
+ */
+export function addWhere(text) {
+  const t = clean(text);
+  const rel = relation(t);
+  if (!rel || rel.name === "swap") return null;
+  const head = t.slice(0, rel.at), rest = t.slice(rel.at);
+  if (!ADDING.test(head) && !/\b(?:put|place|set|stick|drop|give me|i want|i need|we need|let s have)\b.*\b(?:a|an|another|one|some)\b/.test(head)) return null;
+  const names = TYPES.some(d => { d.re.lastIndex = 0; return d.re.test(head); });
+  if (!names) return null;
+  return { what: head.trim(), where: rest.trim(), relation: rel.name };
+}
+
+/**
+ * Which one piece a sentence points at, for "remove the left grill", "delete
+ * that", "remove the last piece", "remove the LTE". Returns { id, name },
+ * { say } when it has to ask for a tap, or null to leave it to the designer's
+ * own rules (counts, "all", pieces fitted under a grill).
+ * `opts.loose` settles a tie on the right-hand one instead of giving up.
+ */
+export function target(text, layout, opts) {
+  const o = opts || {};
+  const t = clean(text);
+  if (!layout || !layout.runs) return null;
+  const all = allPieces(layout);
+  if (!all.length) return null;
+  if (/\b(?:both|all|every|everything|each)\b/.test(t) || /\b[2-9]\b(?! ?(?:inch|inches|in|burner|foot|feet|ft)\b)/.test(t)) return null;
+  const out = x => ({ id: x.piece.id, name: nameOf(x.piece) });
+  for (const m of mentions(t, layout)) {
+    const side = t.slice(m.end, m.end + 30).match(/^ (?:unit |piece |one )?(?:on|at|to) the (?:far |very )?(left|right)(?: end| side)?\b/);
+    if (side && !m.q) m.q = side[1];
+    const got = pick(m, layout, [], "");
+    if (got.hit) return out(got.hit);
+    if (got.ask && o.loose) {
+      const pool = all.filter(x => matches(x.piece, m));
+      if (pool.length) return out(pool[pool.length - 1]);
+    }
+    /* a model name two pieces share: say which two, do not guess */
+    if (got.ask && !m.type) {
+      const pool = all.filter(x => matches(x.piece, m));
+      return { say: "Two pieces are " + String(m.word).toUpperCase() + ": the " + nameOf(pool[0].piece) + " and the " + nameOf(pool[pool.length - 1].piece) + ". Say which one." };
+    }
+    if (got.ask) return null;
+  }
+  const sel = layout.selected != null ? find(layout, layout.selected) : null;
+  const main = layout.runs.find(r => r.key === "main") || layout.runs[0];
+  const onMain = all.filter(x => x.run === main);
+  const noun = "(?:piece|unit|thing|item|one|appliance)";
+  if (new RegExp("\\b(?:last|latest|newest|most recent) (?:\\w+ )?" + noun + "\\b|\\b(?:one|thing|piece) (?:i|you|we) (?:just )?added\\b").test(t)) {
+    return sel ? out(sel) : onMain.length ? out(onMain[onMain.length - 1]) : null;
+  }
+  const pos = t.match(new RegExp("\\b(first|left|right|end)(?: most)? " + noun + "\\b")) || t.match(new RegExp("\\b" + noun + " (?:on|at) the (?:far |very )?(left|right|end)\\b"));
+  if (pos && onMain.length) return out(pos[1] === "first" || pos[1] === "left" ? onMain[0] : onMain[onMain.length - 1]);
+  if (/\b(?:that|it|this|the selected|the highlighted)\b/.test(t)) return sel ? out(sel) : { say: "Tap the piece first, or say which one." };
+  return null;
+}
+
 /* A short answer to the question just asked: "the left one", "right", "the
    one at the end", "second". Null when the reply is a new command instead. */
 export function answer(text, pending, layout) {
@@ -403,6 +468,13 @@ export function intent(text) {
  *   stripRemove(m), isGapPiece(m), padRuns(), fit(), refresh(),
  *   itemOf(m) -> { type, label, words } or null for a piece voice leaves alone
  */
+const PLAIN = /^(?:inch|inches|gas|natural|propane|built|with|and|for|the|single|double|triple|side|series|stainless|steel|unit|units|center|centre|ctr|plus|their|base|tall|drop|appliance|access|storage|outdoor|pro)$/;
+/* The words of a model name that pick it out: "LTE", "Prelude", "Aurora". */
+function labelWords(label) {
+  return String(label || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(w =>
+    w.length > 2 && !/^\d/.test(w) && !PLAIN.test(w) && !TYPES.some(d => { d.re.lastIndex = 0; return d.re.test(" " + w + " "); }));
+}
+
 export function buildLayout(app) {
   const R = app.runs().filter(r => r.mods && r.mods.length);
   const row = app.mainRow();
@@ -414,7 +486,7 @@ export function buildLayout(app) {
   const my = main.mods[0].y;
   const pieces = run => run.mods.filter(m => !app.isGapPiece(m)).map(m => {
     const it = app.itemOf(m);
-    return it ? { id: m.id, type: it.type, label: it.label || "", words: it.words || [], w: it.w || 0 } : null;
+    return it ? { id: m.id, type: it.type, label: it.label || "", words: (it.words || []).concat(labelWords(it.label)), w: it.w || 0, under: it.under || "" } : null;
   }).filter(Boolean);
   const out = [{ key: "main", name: "main run", corner: "", pieces: pieces(main), mods: main.mods.slice() }];
   let extra = 0;
@@ -498,7 +570,7 @@ export function layoutLine(layout) {
 /* Compact, replayable copy of a layout: what a test case starts from. */
 export function layoutCase(layout) {
   if (!layout || !layout.runs) return null;
-  return { runs: layout.runs.map(r => ({ key: r.key, corner: r.corner || "", pieces: r.pieces.map(p => p.type) })), selected: (() => {
+  return { runs: layout.runs.map(r => ({ key: r.key, corner: r.corner || "", pieces: r.pieces.map(p => p.type + (p.under ? "+" + p.under : "")) })), selected: (() => {
     const hit = layout.selected != null && find(layout, layout.selected);
     return hit ? tag(layout, layout.selected) : "";
   })() };
@@ -509,7 +581,7 @@ export function layoutFrom(c) {
   let n = 0;
   const names = { main: "main run", left: "left leg", right: "right leg" };
   const runs = (c.runs || []).map(r => ({ key: r.key, name: names[r.key] || "back run", corner: r.corner || "",
-    pieces: (r.pieces || []).map(p => { const type = typeof p === "string" ? p : p.type; return { id: ++n, type, label: (p && p.label) || "", words: (p && p.words) || [] }; }) }));
+    pieces: (r.pieces || []).map(p => { const [type, under] = String(typeof p === "string" ? p : p.type).split("+"); return { id: ++n, type, under: under || "", label: (p && p.label) || "", words: (p && p.words) || [] }; }) }));
   const layout = { runs, selected: null };
   if (c.selected) {
     const [type, nth] = String(c.selected).split("#");
@@ -535,7 +607,7 @@ export function scrub(text) {
   return s;
 }
 
-const UNSURE = /^(?:which|what should|next to which|between the|tap the piece|left or right|there is no|i could not|i am not sure|that one tripped|no command|sorry|a straight island has no|i cannot|i did not|this island has|the .* (?:does not|are on different|cannot)|that is already)/i;
+const UNSURE = /^(?:two pieces are|which|what should|next to which|between the|tap the piece|left or right|there (?:is|are) no|i could not|i am not sure|that one tripped|no command|sorry|a straight island has no|i cannot|i did not|this island has|the .* (?:does not|are on different|cannot)|that is already)/i;
 
 /* status: done (design changed) | same (understood, nothing to do) |
            ask (a question or a refusal) | none (no command found) */

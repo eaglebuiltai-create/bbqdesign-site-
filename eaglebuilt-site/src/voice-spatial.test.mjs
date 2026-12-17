@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { spatial, answer, intent, layoutFrom, orderOf, makeEntry, flagLast, failed, exportText, scrub, layoutCase, buildLayout, applyResult } from "../site/assets/voice-spatial.js";
+import { addWhere, target, spatial, answer, intent, layoutFrom, orderOf, makeEntry, flagLast, failed, exportText, scrub, layoutCase, buildLayout, applyResult } from "../site/assets/voice-spatial.js";
 
 const STRAIGHT = { runs: [{ key: "main", pieces: ["grill", "fridge", "sink"] }] };
 const LONG = { runs: [{ key: "main", pieces: ["drawer", "grill", "fridge", "sink", "drawer"] }] };
@@ -113,7 +113,26 @@ test("voice layout commands: " + CASES.length + " cases", () => {
 test("commands from the field log all pass", () => {
   const cases = JSON.parse(fs.readFileSync(new URL("./voice-cases.json", import.meta.url), "utf8"));
   assert.ok(cases.length >= 1);
-  cases.forEach(c => { const { layout, got } = run(c.start, c.say); check(got, layout, c.expect, "\"" + c.say + "\""); });
+  const tagOf = (layout, id) => { const all = layout.runs.flatMap(r => r.pieces); const p = all.find(x => x.id === id); return p.type + "#" + (all.filter(x => x.type === p.type).indexOf(p) + 1); };
+  cases.forEach(c => {
+    const what = "\"" + c.say + "\"";
+    if (c.kind === "target") {
+      const layout = layoutFrom(c.start);
+      const got = target(c.say, layout, { loose: !!c.loose });
+      assert.equal(got && got.id != null ? tagOf(layout, got.id) : null, c.expect, what);
+    } else if (c.kind === "add") {
+      /* an add that says where: the designer adds the piece at the end and
+         selects it, then the place half is an ordinary move */
+      const aw = addWhere(c.say);
+      assert.ok(aw, what + " is an add with a place");
+      assert.equal(spatial(c.say, layoutFrom(c.start)), null, what + " must not be read as a move");
+      const start = JSON.parse(JSON.stringify(c.start));
+      start.runs[0].pieces.push(c.adds);
+      start.selected = c.adds + "#" + start.runs[0].pieces.filter(p => p === c.adds).length;
+      const { layout, got } = run(start, "move it " + aw.where);
+      check(got, layout, c.expect, what);
+    } else { const { layout, got } = run(c.start, c.say); check(got, layout, c.expect, what); }
+  });
 });
 
 test("the selected piece is 'it', and the reply says what moved", () => {
@@ -228,4 +247,32 @@ test("a designer applies the new order, across legs too", () => {
   assert.ok(applyResult(app, layout, spatial("swap the grill and the sink", layout)));
   assert.deepEqual(shown(app), { main: ["fridge", "sink", "pizza", "grill"], right: [] });
   assert.equal(app.S.mods.find(m => m.id === app.S.sel).k, "grill");
+});
+
+test("an add that says where splits into the piece and the place", () => {
+  assert.deepEqual(addWhere("add a sink on the left end"), { what: "add a sink", where: "on the left end", relation: "end" });
+  assert.equal(addWhere("add a sink"), null);
+  assert.equal(addWhere("move the sink to the left end"), null);
+  assert.equal(addWhere("remove the fridge next to the grill"), null);
+  assert.equal(addWhere("add a 6 inch filler next to the grill"), null);
+});
+
+test("pointing at one piece: counts and 'all' are left to the designer", () => {
+  const layout = layoutFrom({ runs: [{ key: "main", pieces: ["grill", "burner", "grill"] }] });
+  assert.equal(target("remove both grills", layout), null);
+  assert.equal(target("remove 2 grills", layout), null);
+  assert.equal(target("remove everything", layout), null);
+  assert.equal(target("remove the grill", layout), null);            // two, none selected: the designer takes the right-hand one
+  assert.equal(target("remove the left grill", layout).id, 1);
+  assert.equal(target("remove the grill on the right", layout).id, 3);
+  assert.match(target("delete that", layout).say, /^Tap the piece first/);
+  const named = layoutFrom({ runs: [{ key: "main", pieces: [{ type: "grill", words: ["blaze", "lte"] }, { type: "burner", words: ["blaze", "lte"] }, { type: "fridge", words: ["blaze"] }] }] });
+  assert.match(target("remove the LTE", named).say, /^Two pieces are LTE: the grill and the side burner/);
+  named.selected = 2;
+  assert.equal(target("remove the LTE", named).id, 2);
+});
+
+test("a unit fitted under a grill shows in the log", () => {
+  const c = { runs: [{ key: "main", corner: "", pieces: ["grill+combo", "fridge"] }], selected: "" };
+  assert.deepEqual(layoutCase(layoutFrom(c)), c);
 });

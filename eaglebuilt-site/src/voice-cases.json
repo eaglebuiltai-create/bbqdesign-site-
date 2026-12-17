@@ -1,5 +1,18 @@
 [
-  { "note": "John, 2026-12-17: the command that started this", "say": "move the refrigerator to the other side of the grill",
-    "start": { "runs": [{ "key": "main", "pieces": ["grill", "fridge", "sink"] }] },
-    "expect": { "main": ["fridge", "grill", "sink"] } }
+  {"note":"John, 2026-12-17: the command that started this","say":"move the refrigerator to the other side of the grill","start":{"runs":[{"key":"main","pieces":["grill","fridge","sink"]}],"selected":""},"expect":{"main":["fridge","grill","sink"]}},
+  {"note":"2026-12-17 log #3: said 'this island has one run'","say":"move the three drawer to the other side","start":{"runs":[{"key":"main","pieces":["drawer","grill","burner"]}],"selected":""},"expect":{"main":["grill","burner","drawer"]}},
+  {"note":"2026-12-17 log #4","say":"move the three drawer to the right hand side","start":{"runs":[{"key":"main","pieces":["drawer","grill","burner"]}],"selected":""},"expect":{"main":["grill","burner","drawer"]}},
+  {"note":"2026-12-17 log #26","say":"swap the grill in the refrigerator","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","fridge","pizza"]}],"selected":"pizza#1"},"expect":{"main":["fridge","burner","drawer","grill","pizza"]}},
+  {"note":"2026-12-17 log #5: added a grill instead","kind":"add","adds":"fridge","say":"put a refrigerator between the grill and the side burner","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer"]}],"selected":"drawer#1"},"expect":{"main":["grill","fridge","burner","drawer"]}},
+  {"note":"2026-12-17 log #9: added a grill instead","kind":"add","adds":"fridge","say":"add refrigerator between the side burner and the grill","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer"]}],"selected":""},"expect":{"main":["grill","fridge","burner","drawer"]}},
+  {"note":"2026-12-17 log #16: added a grill instead","kind":"add","adds":"fridge","say":"add a refrigerator between the side burner and the grill","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer"]}],"selected":""},"expect":{"main":["grill","fridge","burner","drawer"]}},
+  {"note":"2026-12-17 log #2","kind":"target","say":"remove the right hand combo unit","start":{"runs":[{"key":"main","pieces":["drawer","grill","burner","combo"]}],"selected":""},"expect":"combo#1"},
+  {"note":"2026-12-17 log #8","kind":"target","say":"remove the other Grill","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","grill"]}],"selected":"grill#2"},"expect":"grill#1"},
+  {"note":"2026-12-17 log #10: 'move that' is the selected piece","kind":"target","say":"move that","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","grill"]}],"selected":"grill#2"},"expect":"grill#2"},
+  {"note":"2026-12-17 log #13: was 'not sure what to remove'","kind":"target","say":"remove the last piece","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","grill"]}],"selected":"grill#2"},"expect":"grill#2"},
+  {"note":"2026-12-17 log #13 with nothing selected: the right-hand piece","kind":"target","say":"remove the last piece","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","fridge"]}],"selected":""},"expect":"fridge#1"},
+  {"note":"2026-12-17 log #17: was 'not sure what to remove'","kind":"target","say":"delete that","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","grill"]}],"selected":"grill#2"},"expect":"grill#2"},
+  {"note":"2026-12-17 log #18: added a drawer instead of picking it","kind":"target","loose":true,"say":"the combo drawer","start":{"runs":[{"key":"main","pieces":["grill","burner","drawer","grill"]}],"selected":"grill#2"},"expect":"drawer#1"},
+  {"note":"2026-12-17 log #14/#20: the combo is under the grill, so the designer's own rules take it","kind":"target","say":"remove the combo unit","start":{"runs":[{"key":"main","pieces":["grill+combo","burner","drawer","grill"]}],"selected":""},"expect":null},
+  {"note":"2026-12-17 log #24: the microphone wrote sync for sink","kind":"target","say":"remove the sync","start":{"runs":[{"key":"main","pieces":["grill","sink"]}],"selected":""},"expect":"sink#1"}
 ]

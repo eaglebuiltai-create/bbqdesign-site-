@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-17 · 115 |
-| **Live on eaglebuilt.ai** | 2026-12-17 · 115 ✅ |
+| **Latest built** | 2026-12-17 · 116 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 116 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -49,6 +49,18 @@ device; the file it saves has a CASE line per command for `src/voice-cases.json`
 
 Build 115 adds **Copy log** and **Clear log** to the top bar (with `?log`), the
 same as the Talon studio: copy, paste into a message.
+
+Build 116, from John's first exported log (28 commands, `src/voice-cases.json`):
+- "Add a refrigerator between the side burner and the grill" added a **grill**: the
+  equipment rules read the whole sentence. An add that says where is now split
+  (`addWhere`), the piece added, then placed.
+- "Delete that", "remove the last piece", "remove the left grill", "remove the LTE"
+  point at one piece (`target`). "The combo drawer" with no verb picks the piece
+  instead of adding another.
+- "To the other side" on a straight run is the other end. "40-inch" reads as a size,
+  and a named piece (griddle) honours it. "Bartending station" is the bar centre.
+  "Sync" is "sink". A unit under a grill shows in the log as `grill+combo`.
+- Same changes in the Talon studio (voice-r13).
 
 Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
 
