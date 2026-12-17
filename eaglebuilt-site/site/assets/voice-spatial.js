@@ -11,7 +11,7 @@
  * The studio keeps a copy at app/voice-spatial.js. Edit this one, then copy.
  */
 
-export const VOICE_SPATIAL_BUILD = "spatial-r2 2026-12-17";
+export const VOICE_SPATIAL_BUILD = "spatial-r3 2026-12-17";
 
 /* Spoken word -> piece type. `say` is how a reply names it. Longer phrases are
    listed with their short forms so "side burner" is one mention, not two. */
@@ -46,7 +46,13 @@ const noSuch = name => /s$/.test(name) ? "There are no " + name : "There is no "
 function clean(text) {
   let t = " " + String(text || "").toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9'\s-]/g, " ").replace(/-/g, " ").replace(/\s+/g, " ").trim() + " ";
   /* what the microphone writes instead of what was said */
-  t = t.replace(/\bdrill\b/g, "grill").replace(/\b(?:sync|synch|zinc)\b/g, "sink").replace(/\b(?:fridgerator|frigerator|refrigerate|refridgerator)\b/g, "refrigerator")
+  t = t.replace(/\bdrill\b/g, "grill").replace(/\b(?:sync|synch|zinc)\b/g, "sink")
+    .replace(/\b(?:gradle|griddel|grittle|griddled|gridle)\b/g, "griddle")
+    /* "swap the griddle and the grill" arrives as "stop the griddle and the grill" */
+    .replace(/^ (?:stop|swamp|swab|swat|slap|swop) (?=.*\band\b)/, " swap ")
+    /* "the three drawer" is the triple drawer, not three of them */
+    .replace(/\b(the|a|an|another|that|this) (?:3|three) drawers?\b/g, "$1 triple drawer").replace(/\b(?:3|three) drawer\b/g, "triple drawer")
+    .replace(/\b(the|a|an|another|that|this) (?:2|two) drawers?\b/g, "$1 double drawer").replace(/\b(?:2|two) drawer\b/g, "double drawer").replace(/\b(?:fridgerator|frigerator|refrigerate|refridgerator)\b/g, "refrigerator")
     .replace(/\b(move|slide|shift|put|place|bring) at\b/g, "$1 it")
     .replace(/\b(?:opposite|far|otherside|other) side\b/g, "other side").replace(/\botherside\b/g, "other side")
     .replace(/\bin between\b/g, "between").replace(/\bin the middle of\b/g, "between")
@@ -82,7 +88,8 @@ function mentions(t, layout) {
     while ((m = re.exec(t))) raw.push({ at: m.index, end: m.index + m[0].length, brand: w, word: m[0] });
   }
   const one = t.match(/\bthe (?:\w+ )?one\b/);
-  if (one) raw.push({ at: one.index, end: one.index + one[0].length, any: true, word: one[0] });
+  /* "the fridge one spot over" names the fridge; "the left one" names no type */
+  if (one && !raw.some(r => r.type && r.at >= one.index && r.end <= one.index + one[0].length)) raw.push({ at: one.index, end: one.index + one[0].length, any: true, word: one[0] });
   raw.sort((a, b) => a.at - b.at || (b.end - b.at) - (a.end - a.at));
   const out = [];
   for (const r of raw) {
@@ -177,11 +184,14 @@ function relation(t) {
     ["next_to", /\bnext to\b/],
     ["to_run", /\b(?:to|on|onto|in|into|over to) (?:the )?(?:(left|right) (?:leg|wing|return|side run)|(other|second|short|return|back) (?:leg|wing|return|counter|run|side)|(main|front|long) (?:run|leg|counter|side|island)|(l)\b|(leg|return|wing)\b)/],
     ["corner", /\b(?:to|in|into|at|by|toward|towards) the (?:(left|right) )?corner\b/],
+    /* "move it left", "move it to the left": one place over, not the far end */
+    ["step", /\b(?:move|slide|shift|scoot|push|bump|nudge|bring|take) (?:it |that |this |them |the (?:\w+ ){1,3}?)(?:over |back )?(?:(?:1|one|a) (?:spot|space|place|position|slot|over) )?(?:to the |to its |to my )?(left|right)\b(?! (?:of|end|side|leg|wing|corner|hand|most|\d))/],
     ["end", /\b(?:to|at|on|toward|towards|down to|over to) the (?:(?:far|very) )?(?:(left|right|other|opposite|far) )?end\b|\b(?:all the way|far|very)(?: to the| over to the| over)? (left|right)\b|\bto the (?:far|very) (left|right)\b|\b(?:on|at) the (left|right)(?: side)?\b(?! of)|\bto the (left|right) side\b(?! of)/]
   ];
   for (const [name, re] of tests) {
     const m = t.match(re);
-    if (m) return { name, at: m.index, end: m.index + m[0].length, groups: m.slice(1).filter(Boolean) };
+    /* a step's match starts at the verb; the piece named sits inside it */
+    if (m) return { name, at: name === "step" ? m.index + m[0].length - m[1].length : m.index, end: m.index + m[0].length, groups: m.slice(1).filter(Boolean) };
   }
   return null;
 }
@@ -222,7 +232,7 @@ export function spatial(text, layout, opts) {
   const tail = said.filter(m => m.at >= rel.end);
   const pronoun = /\b(?:it|that|this|them|those)\b/.test(t.slice(0, rel.at));
   if (!VERB.test(t) && !head.length && !pronoun) return null;
-  if (rel.name === "end" && /\b\d+ ?(?:inch|inches|in|foot|feet|ft)\b/.test(t)) return null;   // "move it left 6 inches" is a nudge
+  if ((rel.name === "end" || rel.name === "step") && /\b\d+ ?(?:inch|inches|in|foot|feet|ft)\b/.test(t)) return null;   // "move it left 6 inches" is a nudge
 
   const fail = (say, extra) => Object.assign({ ok: false, say, action: null }, extra || {});
   const asking = (say, force) => fail(say, { ask: { text: String(text), force } });
@@ -283,6 +293,16 @@ export function spatial(text, layout, opts) {
   const runs = copyRuns(layout);
   const done = (say, action) => ({ ok: true, runs, moved: [s.id], say, action: Object.assign({ action: "move", item: tag(layout, s.id) }, action) });
   const same = say => fail(say, { same: true });
+
+  if (rel.name === "step") {
+    const run = runOf(runs, s.id);
+    const side = rel.groups[rel.groups.length - 1];
+    const i = run.order.indexOf(s.id), j = side === "left" ? i - 1 : i + 1;
+    if (j < 0 || j >= run.order.length) return same("The " + sName + be + "already at the " + side + " end. Nothing moved.");
+    const other = find(layout, run.order[j]).piece;
+    run.order[i] = run.order[j]; run.order[j] = s.id;
+    return done("Moved the " + sName + " one place " + side + ", past the " + nameOf(other) + ". Say the " + side + " end to send it all the way.", { relation: "step", side });
+  }
 
   if (rel.name === "end" || rel.name === "corner") {
     const run = runOf(runs, s.id);

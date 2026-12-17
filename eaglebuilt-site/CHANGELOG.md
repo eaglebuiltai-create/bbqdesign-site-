@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-17 · 116 |
-| **Live on eaglebuilt.ai** | 2026-12-17 · 116 ✅ |
+| **Latest built** | 2026-12-17 · 117 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 117 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -61,6 +61,17 @@ Build 116, from John's first exported log (28 commands, `src/voice-cases.json`):
   and a named piece (griddle) honours it. "Bartending station" is the bar centre.
   "Sync" is "sink". A unit under a grill shows in the log as `grill+combo`.
 - Same changes in the Talon studio (voice-r13).
+
+Build 117, from John's second log (37 commands, read off the catalog cards):
+- A piece asked for by its catalog name is matched on the name (`byProductName`):
+  "30 inch triple drawer", "ALXE 30 inch with rotisserie", "single side burner",
+  "beverage cooler", "24 inch Versa power". Two words of the name must match.
+- "Add Alfresco power burner" switched brand and stopped; it now adds the piece.
+- "Remove the three drawer" removed THREE drawers; it is one triple drawer.
+- "Swap" heard as "stop", "griddle" as "Gradle", "Alfresco" as "Del Frisco",
+  "a 30 inch" as "530 inch".
+- "Move it left" / "move it to the left" moves one place over (`step`).
+- Same in the Talon studio (voice-r14).
 
 Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
 

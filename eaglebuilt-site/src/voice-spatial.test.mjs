@@ -276,3 +276,15 @@ test("a unit fitted under a grill shows in the log", () => {
   const c = { runs: [{ key: "main", corner: "", pieces: ["grill+combo", "fridge"] }], selected: "" };
   assert.deepEqual(layoutCase(layoutFrom(c)), c);
 });
+
+test("move it left is one place over; the far end needs saying", () => {
+  const start = { runs: [{ key: "main", pieces: ["grill", "burner", "fridge", "sink"] }], selected: "sink#1" };
+  const go = say => { const layout = layoutFrom(start); const got = spatial(say, layout); return got && got.ok ? orderOf(layout, got).main.join(" ") : got && got.same ? "same" : got; };
+  assert.equal(go("move it left"), "grill burner sink fridge");
+  assert.equal(go("move the fridge one spot to the right"), "grill burner sink fridge");
+  assert.equal(go("move the side burner to the left"), "burner grill fridge sink");
+  assert.equal(go("move it right"), "same");
+  assert.equal(go("move it to the left end"), "sink grill burner fridge");
+  assert.equal(go("move the fridge to the left of the grill"), "fridge grill burner sink");
+  assert.equal(go("move the fridge left 6 inches"), null);      // a nudge by distance is the designer's
+});
