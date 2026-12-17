@@ -27,6 +27,7 @@
  */
 
 import { taggedSource } from "./service-area.js";
+import { cleanMaterials, materialsBlock, materialLabels, materialsCatalog } from "./snap-materials.js";
 
 /* ───────────────────────── configuration ───────────────────────── */
 
@@ -235,7 +236,7 @@ export const DEFAULT_BRAND = {
  * 2. It must read as a concept, not a promise. No dimensions, no brand names
  *    on appliances, nothing that could be waved at a contractor as a drawing.
  */
-export function buildPrompt(styleKey, description, variation, typeKey) {
+export function buildPrompt(styleKey, description, variation, typeKey, materials) {
   const style = STYLES[styleKey] || STYLES.modern;
   const type = PROJECT_TYPES[typeKey] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE];
   const notes = String(description || "").trim().slice(0, 600);
@@ -277,6 +278,8 @@ export function buildPrompt(styleKey, description, variation, typeKey) {
     "",
     "STYLE: " + style.label + " — " + styleLine + ".",
     "",
+    materialsBlock(materials, false),
+    materialsBlock(materials, false) ? "" : null,
     angles[(variation - 1) % angles.length],
     "",
     notes ? "The homeowner asked for: " + notes : "",
@@ -606,6 +609,9 @@ export async function snapRender(request, env, ctx, limited) {
   const emailRaw = clean(form.get("email"), 254).toLowerCase();
   const email = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(emailRaw) ? emailRaw : "";
   const description = clean(form.get("description"), 600);
+  /* Picked materials are checked against the catalogs and against what this
+     project type may show; anything else is dropped, never trusted. */
+  const materials = cleanMaterials(typeKey, safeJson(form.get("materials")));
   const deviceId = clean(form.get("deviceId"), 64).replace(/[^a-zA-Z0-9_-]/g, "");
   const brand = brandFrom(safeJson(form.get("brand")));
 
@@ -637,7 +643,8 @@ export async function snapRender(request, env, ctx, limited) {
 
   const results = await Promise.all(
     Array.from({ length: VARIATIONS }, function (_, i) {
-      return renderOne(env, photoB64, photoMime, styleKey, description, i + 1, "1K", typeKey);
+      return renderOne(env, photoB64, photoMime, styleKey, description, i + 1, "1K", typeKey,
+        buildPrompt(styleKey, description, i + 1, typeKey, materials));
     })
   );
 
@@ -682,7 +689,7 @@ export async function snapRender(request, env, ctx, limited) {
       fail: firstFail
     }),
     env.SNAP ? env.SNAP.put("session:" + session, JSON.stringify({
-      session: session, style: styleKey, type: typeKey, description: description, brand: brand,
+      session: session, style: styleKey, type: typeKey, materials: materials, description: description, brand: brand,
       deviceId: deviceId, createdAt: new Date(started).toISOString(),
       renders: renders.map(function (r) { return r.key; }), revisions: [], claimed: false
     }), { expirationTtl: 60 * 60 * 24 * (UNCLAIMED_DAYS + 1) }) : Promise.resolve()
@@ -729,7 +736,7 @@ export function editsPerDay(env) {
  * would simply work. "Remove" is spelled out because a model asked to take
  * something out will often repaint the whole scene around the gap.
  */
-export function buildEditPrompt(typeKey, instruction) {
+export function buildEditPrompt(typeKey, instruction, materials) {
   const type = PROJECT_TYPES[typeKey] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE];
   const what = String(instruction || "").trim().slice(0, EDIT_MAX_CHARS);
   return [
@@ -745,6 +752,8 @@ export function buildEditPrompt(typeKey, instruction) {
       "space with what would naturally be there (ground, lawn, wall), matching the " +
       "surrounding photograph.",
     "",
+    materialsBlock(materials, true),
+    materialsBlock(materials, true) ? "" : null,
     "EVERYTHING ELSE stays exactly as it is in the image you were given: the house, " +
       "fences, trees, ground, every other part of the design, the lighting, shadows, " +
       "camera position, angle and framing.",
@@ -873,7 +882,7 @@ export async function snapEdit(request, env, ctx, limited) {
   const typeKey = PROJECT_TYPE_KEYS.includes(rec.type) ? rec.type : DEFAULT_PROJECT_TYPE;
 
   const r = await renderOne(env, bytesToBase64(bytes), mime, rec.style, "", 1, "1K", typeKey,
-    buildEditPrompt(typeKey, instruction));
+    buildEditPrompt(typeKey, instruction, rec.materials));
   const model = clean(env && env.SNAP_MODEL, 60) || SNAP_MODEL_DEFAULT;
 
   if (!r.ok) {
@@ -1006,6 +1015,7 @@ export async function snapClaim(request, env, ctx, limited) {
             feature: "Snap Your Backyard",
             style: style,
             projectType: (PROJECT_TYPES[rec.type] || PROJECT_TYPES[DEFAULT_PROJECT_TYPE]).label,
+            materials: materialLabels(rec.materials),
             asked: rec.description || "",
             brand: (rec.brand && rec.brand.id) || DEFAULT_BRAND.id,
             concepts: moved.length,
@@ -1052,7 +1062,8 @@ async function highRes(env, ctx, rec, session) {
     const mime = (src.httpMetadata && src.httpMetadata.contentType) || "image/jpeg";
     let made = 0;
     for (let i = 1; i <= VARIATIONS; i++) {
-      const r = await renderOne(env, b64, mime, rec.style, rec.description, i, "2K", rec.type);
+      const r = await renderOne(env, b64, mime, rec.style, rec.description, i, "2K", rec.type,
+        buildPrompt(rec.style, rec.description, i, rec.type, rec.materials));
       if (!r.ok) continue;
       await bucket.put(CLAIMED_PREFIX + "/" + session + "/hi" + i + ".jpg", r.bytes, {
         httpMetadata: { contentType: r.mime }
@@ -1127,6 +1138,13 @@ export async function snapConfig(env, url) {
     remaining: await remaining(env, deviceId, "", Date.now()),
     retentionDays: UNCLAIMED_DAYS
   }, 200);
+}
+
+/** GET /api/snap/materials — what the pickers offer. Public, no prices. */
+export async function snapMaterials() {
+  const res = json(Object.assign({ ok: true }, materialsCatalog()), 200);
+  res.headers.set("Cache-Control", "public, max-age=3600");
+  return res;
 }
 
 /**

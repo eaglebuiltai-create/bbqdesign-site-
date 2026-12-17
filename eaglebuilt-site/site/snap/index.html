@@ -125,6 +125,20 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .edBar{display:flex;gap:8px;margin-top:10px}
 .edBar input{flex:1;min-width:0}
 .edBar .go{width:auto;padding:11px 18px;font-size:15px}
+.mat{margin-top:14px;border-top:1px solid var(--line2);padding-top:12px}
+.mat h3{font-size:14.5px;font-weight:700}
+.mat .why{color:var(--dim);font-size:12.5px;margin:3px 0 10px}
+.mat .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:9px}
+.mat select{width:100%;background:var(--bg2);border:1px solid var(--line2);color:var(--txt);border-radius:10px;
+  padding:10px 11px;font:inherit;font-size:14.5px}
+.mat select:focus{outline:none;border-color:var(--blue)}
+.mat .add{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.mat .add select{flex:1;min-width:150px}
+.mat .add button,.chips button{background:var(--panel2);border:1px solid var(--line2);color:var(--txt);border-radius:9px;
+  padding:9px 13px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.mat .add button:hover,.chips button:hover{border-color:var(--blue)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.chips button{font-weight:500;font-size:12.5px}
 .say{display:flex;gap:8px;align-items:flex-start}
 textarea{flex:1;background:#0A0F1A;border:1px solid var(--line2);color:var(--txt);border-radius:10px;
   padding:11px 12px;font:inherit;font-size:15px;resize:vertical;min-height:78px}
@@ -246,6 +260,7 @@ footer a{color:var(--muted)}
   <section class="card" id="sType">
     <div class="step"><b id="n2">2</b><h2>What are we building?</h2></div>
     <div class="types" id="types" role="group" aria-label="Project type"></div>
+    <div class="mat hidden" id="matBox"></div>
   </section>
 
   <!-- 3 ─ style -->
@@ -509,6 +524,7 @@ footer a{color:var(--muted)}
         $("n2").innerHTML = "&#10003;";
         $("desc").placeholder = HINTS[t.key] || "";
         refreshGo();
+        paintMaterials();
       });
       box.appendChild(b);
     });
@@ -837,6 +853,121 @@ footer a{color:var(--muted)}
       });
   }
 
+  /* ── materials ─────────────────────────────────────────────────────
+     Optional picks from the catalogs EagleBuilt already prices from, served by
+     the Worker (no prices in them). The server drops any pick this project type
+     may not show, so what the page offers and what the model is told agree by
+     construction. A pick changes how something looks, never what is added. */
+  var MAT = null, mat = {}, matBusy = false, applCat = "grill";
+
+  function loadMaterials(done) {
+    if (MAT) { done(); return; }
+    if (matBusy) return;
+    matBusy = true;
+    fetch(EDIT_API + "/api/snap/materials")
+      .then(function (r) { return r.json(); })
+      .then(function (d) { matBusy = false; if (d && d.ok) { MAT = d; done(); } })
+      .catch(function () { matBusy = false; });
+  }
+
+  function field(label, opts, value, onChange) {
+    var wrap = mk("div");
+    wrap.appendChild(mk("label", "", label));
+    var s = mk("select");
+    var none = mk("option", "", "No preference"); none.value = ""; s.appendChild(none);
+    opts.forEach(function (o) {
+      var op = mk("option", "", o.label); op.value = o.value; s.appendChild(op);
+    });
+    s.value = value || "";
+    s.addEventListener("change", function () { onChange(s.value); });
+    wrap.appendChild(s);
+    return wrap;
+  }
+
+  function paintMaterials() {
+    mat = {};
+    var box = $("matBox");
+    box.innerHTML = "";
+    box.classList.add("hidden");
+    if (!projectType) return;
+    loadMaterials(drawMaterials);
+  }
+
+  function drawMaterials() {
+    var box = $("matBox");
+    var picks = (MAT.pickers[projectType] || []);
+    box.innerHTML = "";
+    if (!picks.length) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    box.appendChild(mk("h3", "", "Pick materials (optional)"));
+    box.appendChild(mk("p", "why", "The render will use these as the closest match. Exact products, sizes and pricing come from the designer and the site walk."));
+    var row = mk("div", "row");
+    var opt = function (list) { return list.map(function (x) { return { value: x.key, label: x.label }; }); };
+
+    if (picks.indexOf("paver") >= 0) {
+      var p = mat.paver || {};
+      var unit = MAT.paver.units.filter(function (u) { return u.key === p.unit; })[0];
+      row.appendChild(field("Paver size", opt(MAT.paver.units), p.unit, function (v) { setPaver("unit", v); }));
+      row.appendChild(field("Pattern", opt(unit ? unit.patterns : []), p.pattern, function (v) { setPaver("pattern", v); }));
+      row.appendChild(field("Colour blend", opt(MAT.paver.blends), p.blend, function (v) { setPaver("blend", v); }));
+    }
+    if (picks.indexOf("concrete") >= 0) {
+      var c = mat.concrete || {};
+      var fin = MAT.concrete.finishes.filter(function (f) { return f.key === c.finish; })[0];
+      row.appendChild(field("Finish", opt(MAT.concrete.finishes), c.finish, function (v) { setConcrete("finish", v); }));
+      if (fin && fin.stamped) row.appendChild(field("Stamp pattern", opt(MAT.concrete.stamps), c.stamp, function (v) { setConcrete("stamp", v); }));
+      row.appendChild(field("Colour", opt(MAT.concrete.colours), c.colour, function (v) { setConcrete("colour", v); }));
+    }
+    if (picks.indexOf("veneer") >= 0) {
+      row.appendChild(field(projectType === "kitchen" || projectType === "backyard" ? "Stone cladding" : "Stone cladding",
+        opt(MAT.veneers), mat.veneer, function (v) { setTop("veneer", v); }));
+    }
+    if (picks.indexOf("counter") >= 0) {
+      row.appendChild(field("Countertop", opt(MAT.counters), mat.counter, function (v) { setTop("counter", v); }));
+    }
+    box.appendChild(row);
+
+    if (picks.indexOf("appliances") >= 0) {
+      var A = MAT.appliances, chosen = mat.appliances || [];
+      box.appendChild(mk("h3", "", "Appliances"));
+      var add = mk("div", "add");
+      var cat = mk("select");
+      A.categories.forEach(function (k) { var o = mk("option", "", k.label); o.value = k.key; cat.appendChild(o); });
+      cat.value = applCat;
+      cat.addEventListener("change", function () { applCat = cat.value; drawMaterials(); });
+      var prod = mk("select");
+      var first = mk("option", "", "Choose a model\u2026"); first.value = ""; prod.appendChild(first);
+      A.items.filter(function (i) { return i.cat === applCat; }).forEach(function (i) {
+        var o = mk("option", "", i.brand + " \u2014 " + i.name); o.value = i.id; prod.appendChild(o);
+      });
+      var btn = mk("button", "", "Add"); btn.type = "button";
+      btn.addEventListener("click", function () {
+        if (!prod.value || chosen.indexOf(prod.value) >= 0 || chosen.length >= A.max) return;
+        mat.appliances = chosen.concat([prod.value]);
+        drawMaterials();
+      });
+      add.appendChild(cat); add.appendChild(prod); add.appendChild(btn);
+      box.appendChild(add);
+      var chips = mk("div", "chips");
+      chosen.forEach(function (id) {
+        var it = A.items.filter(function (i) { return i.id === id; })[0];
+        var b = mk("button", "", (it ? it.brand + " " + it.name : id) + "  \u00D7"); b.type = "button";
+        b.addEventListener("click", function () {
+          mat.appliances = chosen.filter(function (x) { return x !== id; });
+          if (!mat.appliances.length) delete mat.appliances;
+          drawMaterials();
+        });
+        chips.appendChild(b);
+      });
+      box.appendChild(chips);
+      if (chosen.length >= A.max) box.appendChild(mk("p", "why", "That's the most we can show in one render (" + A.max + ")."));
+    }
+  }
+
+  function setPaver(k, v) { mat.paver = mat.paver || {}; mat.paver[k] = v || null; if (k === "unit") mat.paver.pattern = null; drawMaterials(); }
+  function setConcrete(k, v) { mat.concrete = mat.concrete || {}; mat.concrete[k] = v || null; if (k === "finish") mat.concrete.stamp = null; drawMaterials(); }
+  function setTop(k, v) { if (v) mat[k] = v; else delete mat[k]; drawMaterials(); }
+
   /* ── render ────────────────────────────────────────────────────── */
   function refreshGo() { $("go").disabled = busy || !photoBlob || !projectType; }
 
@@ -851,6 +982,7 @@ footer a{color:var(--muted)}
     body.append("photo", photoBlob, "yard.jpg");
     body.append("style", style);
     body.append("type", projectType);
+    body.append("materials", JSON.stringify(mat));
     body.append("description", $("desc").value.slice(0, 600));
     body.append("deviceId", deviceId);
     body.append("brand", JSON.stringify({

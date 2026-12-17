@@ -46,6 +46,7 @@ import {
   snapRender,
   snapClaim,
   snapEdit,
+  snapMaterials,
   snapPhoto,
   snapConfig,
   snapCompose
@@ -283,6 +284,11 @@ export default {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
       if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
       return cors(await snapConfig(env, url), request, true);
+    }
+    if (url.pathname === "/api/snap/materials") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await snapMaterials(), request, true);
     }
     if (url.pathname === "/api/snap/render") {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
