@@ -971,6 +971,12 @@ async function syncBbqLeads(env) {
   return { forwarded, skipped };
 }
 
+/* Was 8s, which a Vercel cold start can beat: Prisma boots and reconnects to
+   Postgres before the route runs. Two tries at this ceiling plus the pause
+   between them stays inside half a minute, and nothing is waiting on it - the
+   designer fires this and moves on. */
+const CRM_TIMEOUT_MS = 12_000;
+
 async function leads(request, env) {
   /* Trimmed for the same reason as the Resend key — a shell-piped secret can
      carry a trailing newline, which would corrupt the header and read as a
@@ -1016,26 +1022,52 @@ async function leads(request, env) {
       : clean(d.designSummary, 2000)) || null
   };
 
-  try {
-    const r = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": KEY },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(8000)
-    });
-    /* Always 200 back to the browser. This is a background capture — the
-       visitor is already in the designer, and the full lead still goes out via
-       Web3Forms when they send the design. A CRM outage must never surface as
-       a broken tool. */
-    if (!r.ok) {
+  /* Vercel runs the CRM as a serverless function, so the first POST after an
+     idle spell pays a cold start: Prisma has to boot and reconnect to Postgres
+     before the route ever sees the body. That is the one failure this route
+     used to swallow whole, so it now gets a longer ceiling and a second try.
+     A 4xx is the CRM saying no, not failing, and is never retried - that
+     would only lose the same lead twice. */
+  const who = maskEmail(email) + " " + source;
+  let lastErr = "";
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const r = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": KEY },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(CRM_TIMEOUT_MS)
+      });
+      if (r.ok) {
+        if (attempt > 1) console.log("leads: saved on retry " + attempt + " " + who);
+        return json({ ok: true }, 200);
+      }
       let detail = "";
       try { detail = (await r.text()).slice(0, 300); } catch {}
-      return json({ ok: false, error: "crm rejected", status: r.status, detail }, 200);
+      if (r.status < 500) {
+        console.log("leads: LOST crm rejected " + r.status + " " + who + " " + detail);
+        return json({ ok: false, error: "crm rejected", status: r.status, detail }, 200);
+      }
+      lastErr = "http " + r.status + " " + detail;
+    } catch (e) {
+      /* A blown AbortSignal.timeout arrives as a TimeoutError, which is the
+         case worth telling apart from a genuinely unreachable host. */
+      lastErr = String((e && e.name) || "Error") + " " + String((e && e.message) || e);
     }
-    return json({ ok: true }, 200);
-  } catch (e) {
-    return json({ ok: false, error: "crm unreachable" }, 200);
+    console.log("leads: attempt " + attempt + " failed " + who + " " + lastErr);
+    /* Give a cold function a moment to finish booting before the second try. */
+    if (attempt === 1) await new Promise(res => setTimeout(res, 500));
   }
+
+  /* Still 200 to the browser - this is a background capture, the visitor is
+     already in the designer, and the full lead still goes out via Web3Forms
+     when they send the design. A CRM outage must never surface as a broken
+     tool. What changed is that it is no longer silent: the LOST line below is
+     the only trace a dropped lead ever leaves, so `wrangler tail` is how you
+     find out one went missing. */
+  console.log("leads: LOST crm unreachable after 2 tries " + who + " " + lastErr);
+  return json({ ok: false, error: "crm unreachable", detail: lastErr.slice(0, 300) }, 200);
 }
 
 /**
@@ -1845,6 +1877,16 @@ function voiceError(what, status, body, key) {
   if (status === 401 && !fault.code) return "The " + what.toLowerCase() + " key was rejected." + tail;
   if (detail) return what + " was rejected (" + status + code + "): " + detail + tail;
   return what + " was rejected (" + status + code + ")." + tail;
+}
+
+/* Lead emails belong to John's customers. A log line needs only enough to
+   tell two leads apart while reading `wrangler tail`, never a usable copy of
+   the address. */
+function maskEmail(e) {
+  const s = String(e || "");
+  const at = s.indexOf("@");
+  if (at < 1) return "(no email)";
+  return s.slice(0, 1) + "***" + s.slice(at);
 }
 
 function clean(v, max) {
