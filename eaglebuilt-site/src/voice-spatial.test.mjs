@@ -189,7 +189,7 @@ test("the log: every command, flagged ones exported, no personal details", () =>
   const layout = layoutFrom(STRAIGHT);
   const log = [];
   log.push(makeEntry({ heard: "move the fridge to the end", did: "Moved the refrigerator to the right end.", changed: true, site: "eaglebuilt.ai", before: layoutCase(layout), after: layoutCase(layout) }));
-  log.push(makeEntry({ heard: "make it purple", did: "", changed: false, site: "studio.eaglebuilt.ai/acme-bbq" }));
+  log.push(makeEntry({ heard: "make it purple", did: "", changed: false, site: "talon.design/acme-bbq" }));
   log.push(makeEntry({ heard: "move the fridge to the corner", did: "A straight island has no corner. Say the left end or the right end.", changed: false, site: "eaglebuilt.ai" }));
   assert.deepEqual(log.map(e => e.status), ["done", "none", "ask"]);
   assert.deepEqual(log.map(failed), [false, true, true]);
@@ -202,7 +202,7 @@ test("the log: every command, flagged ones exported, no personal details", () =>
   assert.equal(makeEntry({ heard: "email it to pat@example.com", did: "x" }), null);
   assert.equal(makeEntry({ heard: "call me at 916 555 0142", did: "x" }), null);
   assert.equal(scrub("my name is Pat"), "");
-  assert.equal(log[1].site, "studio.eaglebuilt.ai/acme-bbq");
+  assert.equal(log[1].site, "talon.design/acme-bbq");
 });
 
 /* A stand-in designer: runs of modules laid end to end, the same tool names

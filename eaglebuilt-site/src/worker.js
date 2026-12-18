@@ -74,14 +74,19 @@ import {
 } from "../site/assets/eagle-voice.js";
 
 const FROM = "EagleBuilt AI <info@eaglebuilt.ai>";
-/* studio.eaglebuilt.ai is the white-label designer, which will be renamed
-   Talon. It is a separate, entirely static deployment with no server of its
-   own, so Snap Your Backyard runs there by calling this Worker cross-origin.
-   It is listed here and nowhere else: adding an origin to this array is the
-   whole of granting one, so keep it short and keep it deliberate. */
+/* talon.design is the white-label designer, Talon. It is a separate, entirely
+   static deployment with no server of its own, so Snap Your Backyard runs
+   there by calling this Worker cross-origin. It is listed here and nowhere
+   else: adding an origin to this array is the whole of granting one, so keep
+   it short and keep it deliberate.
+
+   studio.eaglebuilt.ai is Talon's old address. It stays until talon.design is
+   live and the old one redirects; then delete that line. */
 const ALLOWED = [
   "https://eaglebuilt.ai",
   "https://www.eaglebuilt.ai",
+  "https://talon.design",
+  "https://www.talon.design",
   "https://studio.eaglebuilt.ai"
 ];
 
