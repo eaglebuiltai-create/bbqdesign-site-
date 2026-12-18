@@ -1437,6 +1437,16 @@ window.EB_SAMPLES = [
               <button type="button" data-i="1" title="The bar island in front">Bar island</button>
             </div>
             <div class="field" style="margin-top:7px">
+              <label>Raised bar on this island</label>
+              <div class="presets" id="islandBar">
+                <button type="button" data-ib="1">On</button>
+                <button type="button" data-ib="0">Off</button>
+              </div>
+            </div>
+            <div class="islandHint">Per island, not per design &mdash; the cook island
+              against a wall usually wants it off, the bar island on. Same switch as
+              &ldquo;bar this run&rdquo; on a selected piece.</div>
+            <div class="field" style="margin-top:7px">
               <label>Aisle between them</label>
               <input type="text" id="inAisle" spellcheck="false" title="Type 4'6&quot;, 54 or 4ft 6">
             </div>
@@ -9570,6 +9580,23 @@ function setAisle(inches){
   syncIsland(); refresh();
 }
 
+/* The bar was ALWAYS per run -- setRunBar() flags each piece with .nb, and the
+   drawing, the 3D, the spec and priceIt() all honour it (barLf drops any run
+   whose pieces are all flagged). The only thing missing was somewhere obvious
+   to press it: the existing control is "bar this run" in the selection strip,
+   which needs a piece selected first and says "run" rather than "island". */
+function islandBarSet(on){
+  const run = activeRun();
+  if (!run || !run.mods.length) return;
+  if (on && !S.bar.on){ S.bar.on = true; syncControls(); }  // master was off
+  setRunBar(run.mods[0], on);
+  syncIsland();
+}
+function islandBarOn(){
+  const run = activeRun();
+  return !!(run && run.mods.length && runHasBar(run.mods[0]));
+}
+
 function syncIsland(){
   const none = $("#secondNone"), got = $("#secondOn");
   if (!none || !got) return;
@@ -9577,6 +9604,12 @@ function syncIsland(){
   none.hidden = on;
   got.hidden  = !on;
   if (!on) return;
+  const ib = $("#islandBar");
+  if (ib){
+    const on = islandBarOn();
+    $$("#islandBar button").forEach(b =>
+      b.classList.toggle("on", (b.dataset.ib === "1") === on));
+  }
   const mv = $("#btnMoveIsland");
   if (mv){
     mv.textContent = "Move whole island: " + (S.moveIsland ? "ON" : "off");
@@ -9590,6 +9623,10 @@ function syncIsland(){
 
 $("#btnAddIsland").onclick  = addSecondIsland;
 $("#btnDropIsland").onclick = removeSecondIsland;
+$("#islandBar").addEventListener("click", e => {
+  const b = e.target.closest("[data-ib]");
+  if (b) islandBarSet(b.dataset.ib === "1");
+});
 $("#btnMoveIsland").onclick = () => {
   S.moveIsland = !S.moveIsland;
   syncIsland();
