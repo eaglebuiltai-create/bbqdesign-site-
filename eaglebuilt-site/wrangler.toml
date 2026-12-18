@@ -20,7 +20,13 @@
 #   npx wrangler secret put XAI_API_KEY
 #   npx wrangler secret put LEAD_SLACK_WEBHOOK_URL
 #   npx wrangler secret put ELEVENLABS_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY     <- Snap Your Backyard
+#   npx wrangler secret put SNAP_SIGNING_KEY   <- any long random string
 # Do not put a key or a webhook URL in this file or in client JavaScript.
+#
+# SNAP_SIGNING_KEY signs the short-lived photo URLs. Rotating it invalidates
+# every outstanding link immediately, which is the right behaviour if one ever
+# leaks; already-claimed customers just reopen their page.
 #
 # EAGLE_LIMITS is the shared per-IP counter for chat, leads, and Design Eagle
 # voice. One Durable Object per address. KV cannot do this: one key accepts
@@ -55,6 +61,37 @@ routes = [
 # which is how you reach the site if a custom domain ever has trouble.
 workers_dev = true
 preview_urls = true
+
+# Snap Your Backyard. SNAP_MODEL is here rather than in code so swapping the
+# image model is a config change: Google ships these fast and the REST shape
+# is shared across them.
+#
+# The two prices are what the cost log multiplies by. They are Google's
+# published OUTPUT-image prices for gemini-3.1-flash-image, checked
+# 2026-12-13 against both aistudio.google.com/docs/pricing and
+# cloud.google.com/model-garden/pricing, which agree:
+#
+#   image output  $60.00 per 1M tokens
+#   1K (1024px)   1,120 tokens  = $0.067   <- the three previews a visit makes
+#   2K (2048px)   1,680 tokens  = $0.101   <- the three originals a claim adds
+#
+# So an unclaimed visit costs about $0.20 and a claimed one about $0.50.
+#
+# Two numbers rather than one because conflating the passes would misreport
+# both. They exclude the input side — the visitor's photo plus the prompt,
+# roughly 1,620 tokens at $0.50/1M, about $0.0008 a call or near enough 1% —
+# so the logged figure is a slight underestimate rather than a blend that
+# cannot be checked against a price list.
+#
+# RE-CHECK THESE when SNAP_MODEL changes. A stale price here is worse than no
+# price: renderCost records null when a var is unset, and a missing cost is
+# obvious in a report where a wrong one is not.
+[vars]
+SNAP_MODEL = "gemini-3.1-flash-image"
+SNAP_COST_1K_USD = "0.067"
+SNAP_COST_2K_USD = "0.101"
+# Measure your yard: aerial map tab (USGS imagery, Census address lookup). Remove or set "off" to hide it.
+MEASURE_MAP = "on"
 
 # run_worker_first is on so the www → apex 301 in src/worker.js runs before a
 # static file is served. Workers _redirects are path-only and cannot redirect
@@ -115,6 +152,70 @@ id = "15144f3aa21c4ea0946cbad725a1f7b9"
 [[kv_namespaces]]
 binding = "EAGLE_SHARES"
 id = "709d991f346346ef93e1c8f15a6164a1"
+
+# The price list, so changing a rate is not a code change. John edits it at
+# /rates/ with his designer key; the designer reads it on load and merges it
+# over the numbers baked into the page. If this namespace is empty, or the
+# read fails, the baked-in numbers stand -- the tool must never fail to quote
+# because a config fetch did not come back.
+[[kv_namespaces]]
+binding = "EAGLE_RATES"
+id = "5fbb65bc44f348d6acce4b8165dc7e3d"
+
+# What John actually charged for one job, set after he has stood in the yard.
+# The designer's number is a starting point; this is the real one. Unlike the
+# price list these records are NOT public -- they are his quote for a named
+# customer -- so the read is gated on the designer key too.
+[[kv_namespaces]]
+binding = "EAGLE_JOBS"
+id = "fb9edbd7479342d586c894075257d3ba"
+
+# Snap Your Backyard: the visitor's photo and the concepts rendered from it.
+#
+# PRIVATE. Do not attach a public r2.dev URL or a custom domain to this
+# bucket. Every image reaches the browser through /api/snap/photo, which
+# checks an HMAC signature and an expiry; a public bucket would make every
+# object guessable-by-listing and hand out other people's houses.
+#
+# Create it once, then deploy:
+#   npx.cmd --yes wrangler r2 bucket create eaglebuilt-snap
+#
+# Then add the retention rule, which is what actually implements "auto-delete
+# unclaimed photos after 30 days". Unclaimed objects are written under
+# unclaimed/ and claiming copies them to claimed/, so one prefix rule does it:
+#   npx.cmd --yes wrangler r2 bucket lifecycle add eaglebuilt-snap \
+#     --name expire-unclaimed --prefix unclaimed/ --expire-days 30
+# Check it with:  npx.cmd --yes wrangler r2 bucket lifecycle list eaglebuilt-snap
+# The bucket and its 30-day rule on unclaimed/ were made by hand in the
+# dashboard on 2026-12-13, not by the commands above, and that is worth
+# knowing before anyone trusts those commands: this account's wrangler OAuth
+# grant carries no R2 scope at all (check `wrangler whoami` — there is no r2
+# line), and the API answers a token that cannot see R2 with
+#   "Please enable R2 through the Cloudflare Dashboard" [code: 10042]
+# which reads exactly like the account never having opted in. It cost five
+# failed attempts to tell those two apart. `wrangler logout` and a fresh
+# login did not add the scope. So until that grant changes, every R2 command
+# here will fail no matter what state the bucket is in — use the dashboard,
+# or an API token with R2 Admin in CLOUDFLARE_API_TOKEN.
+#
+# Deploying does NOT need the R2 scope: the binding is resolved server-side
+# from the name below, so `wrangler deploy` works on the Workers scope alone.
+#
+# NEVER attach a public r2.dev URL or a custom domain to this bucket. Photos
+# of people's houses are served only through the Worker's signed links, and a
+# public URL would make every upload reachable by anyone guessing the path.
+[[r2_buckets]]
+binding = "SNAP_PHOTOS"
+bucket_name = "eaglebuilt-snap"
+
+# Snap's ledger: the per-day render counters, one record per session, and the
+# cost line for every render. Separate from CHAT_LEADS because it is written
+# on every render rather than on every lead, and because the studio build
+# needs this one and not the others.
+#   npx.cmd --yes wrangler kv namespace create SNAP
+[[kv_namespaces]]
+binding = "SNAP"
+id = "bc9e521311944c93a6d81c0ed0766912"
 
 # Quarter-hourly. These arrive about one a month, so this is about a lead
 # not sitting unseen for half a day rather than about throughput.

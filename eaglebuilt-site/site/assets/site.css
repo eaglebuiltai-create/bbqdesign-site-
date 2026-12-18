@@ -47,6 +47,13 @@ nav a{color:var(--muted);font-size:14.5px;font-weight:600}
 nav a:hover{color:var(--txt);text-decoration:none}
 nav a[aria-current="page"]{color:var(--txt)}
 @media(max-width:760px){nav a.hideSm{display:none}}
+/* Dimensions does NOT carry hideSm: it is the way in to 788 cutout pages and,
+   buried three taps down the Menu panel, nobody found it. It fits beside Menu
+   and the voice button down to 360px. Below that the row cannot take a fourth
+   item -- "Build by voice" wraps onto a third line and the wordmark gets
+   squeezed out -- so on a 320px phone it goes back in the Menu. Direct
+   children only, or this would also hide the copy inside the Menu panel. */
+@media(max-width:359px){nav>a[href="/dimensions/"]{display:none}}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -233,3 +240,16 @@ footer a:hover{color:var(--txt)}
   .menuWrap{position:static}
   .menuPanel{left:12px;right:12px;top:100%;min-width:0}
 }
+
+/* `hidden` alone does not win here. `.btn` sets display:inline-flex and
+   `.menuPanel a` sets display:block — same specificity as the UA's [hidden]
+   rule but later in the cascade, so a hidden button or menu link stays on
+   screen. This bit once already: the Snap Your Backyard links read hidden:true
+   in JS while sitting visible in the hero.
+
+   Scoped to [data-snap] rather than fixing [hidden] globally. 836 pages share
+   this stylesheet and a number of them already set hidden, some possibly
+   relying on exactly the override described above; a blanket
+   [hidden]{display:none!important} would silently change all of them. Two
+   attributes (0-2-0) beat one class, so no !important is needed. */
+[data-snap][hidden]{display:none}

@@ -39,6 +39,19 @@ import { FAILED_REPLY, SAVED_REPLY, visitorReply } from "./chat-honesty.js";
    identical copy because it is one self-contained file and cannot import,
    and a test asserts the two never drift. */
 import { taggedSource } from "./service-area.js";
+import { measureConfig, measureGeocode } from "./measure.js";
+/* Snap Your Backyard: photo in, three concept renders out. Its own module
+   because it owns an R2 bucket, a quota ledger and a signing scheme, and
+   because the white-label studio imports it whole. */
+import {
+  snapRender,
+  snapClaim,
+  snapEdit,
+  snapMaterials,
+  snapPhoto,
+  snapConfig,
+  snapCompose
+} from "./snap.js";
 import {
   CONFIG as EAGLE,
   MODEL_SYSTEM,
@@ -61,7 +74,16 @@ import {
 } from "../site/assets/eagle-voice.js";
 
 const FROM = "EagleBuilt AI <info@eaglebuilt.ai>";
-const ALLOWED = ["https://eaglebuilt.ai", "https://www.eaglebuilt.ai"];
+/* studio.eaglebuilt.ai is the white-label designer, which will be renamed
+   Talon. It is a separate, entirely static deployment with no server of its
+   own, so Snap Your Backyard runs there by calling this Worker cross-origin.
+   It is listed here and nowhere else: adding an origin to this array is the
+   whole of granting one, so keep it short and keep it deliberate. */
+const ALLOWED = [
+  "https://eaglebuilt.ai",
+  "https://www.eaglebuilt.ai",
+  "https://studio.eaglebuilt.ai"
+];
 
 /* grok-4.7 reasons before it answers and was timing out past this Worker's 25s
    limit (the widget got 502s). The non-reasoning model answers in a few seconds,
@@ -88,7 +110,18 @@ const RATE_LIMITS = {
   eagleSession: EAGLE.voiceLimits.sessionPerWindow, // HMAC session mints, separate from speak
   eagleHear: 12,  // server transcription when the browser has no speech API
   share: 30,     // short links minted for a design, one per share or quote
-  eagleMiss: 30   // training notes when a turn does not land
+  eagleMiss: 30,  // training notes when a turn does not land
+  /* Snap burst guard, not the quota. The real ceiling is three renders per
+     device per day in KV; this only stops one address hammering a route that
+     costs money per call. Each render is three images, so 8 is 24 images in
+     ten minutes from one connection — generous for a household behind one
+     NAT, cheap enough to absorb. */
+  snapRender: 8,
+  snapClaim: 6,
+  /* An edit is one image, a render is three, so the same 24 images in ten
+     minutes is 24 edits. */
+  snapEdit: 24,
+  measureGeocode: 12  // address lookups for the yard-measure map (flag off by default)
 };
 const hits = new Map();
 
@@ -103,7 +136,10 @@ export default {
     else await work;
   },
 
-  async fetch(request, env) {
+  /* ctx is here for Snap: storing a photo, counting a render against the
+     day's quota and writing the cost line all happen after the response is
+     on its way, so the visitor waits for the images and nothing else. */
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     /* Apex is the canonical host. request.url carries it in production.
@@ -148,6 +184,20 @@ export default {
       if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
       if (request.method !== "POST")    return cors(json({ ok: false, error: "POST only" }, 405), request);
       return cors(await confirm(request, env), request);
+    }
+
+    /* What a job actually sold for. Gated both ways: this is a named
+       customer quote, not a rate anyone may read. */
+    if (url.pathname === "/api/job" || url.pathname.startsWith("/api/job/")) {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
+      return cors(await jobPrice(request, env, url), request);
+    }
+
+    /* The price list. Open to read because the designer computes the quote in
+       the browser; gated on the designer key to write. */
+    if (url.pathname === "/api/rates") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request);
+      return cors(await rates(request, env), request);
     }
 
     if (url.pathname === "/api/leads") {
@@ -226,6 +276,64 @@ export default {
       if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
       return cors(await shareSave(request, env, url), request, true);
     }
+
+    /* ── Snap Your Backyard ─────────────────────────────────────────────
+       render and claim take `limited` as an argument rather than importing
+       it: the rate buckets, the Durable Object binding and the fallback
+       counter all live in this file, and snap.js should not need to know
+       about any of them to be lifted into the studio. */
+    if (url.pathname === "/api/snap/config") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await snapConfig(env, url), request, true);
+    }
+    if (url.pathname === "/api/snap/materials") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await snapMaterials(), request, true);
+    }
+    if (url.pathname === "/api/snap/render") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapRender(request, env, ctx, limited), request, true);
+    }
+    if (url.pathname === "/api/snap/claim") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapClaim(request, env, ctx, limited), request, true);
+    }
+    if (url.pathname === "/api/measure/config") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(measureConfig(env), request, true);
+    }
+    if (url.pathname === "/api/measure/geocode") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return cors(json({ error: "GET only" }, 405), request, true);
+      return cors(await measureGeocode(request, env, url, limited), request, true);
+    }
+    if (url.pathname === "/api/snap/edit") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapEdit(request, env, ctx, limited), request, true);
+    }
+    /* Phase 2. Answers 501 so the designer can wire the button now and the
+       shape is agreed before anything is built against it. */
+    if (url.pathname === "/api/snap/compose") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "POST") return cors(json({ error: "POST only" }, 405), request, true);
+      return cors(await snapCompose(request, env), request, true);
+    }
+    /* The signature in the query string is what authorises this, not the
+       origin — it is an <img> source and has to load from anywhere the link
+       is opened. It is still CORS-wrapped, because the white-label studio
+       draws the watermark by reading the image back off a canvas, and a
+       cross-origin image with no Access-Control-Allow-Origin taints it. */
+    if (url.pathname === "/api/snap/photo") {
+      if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }), request, true);
+      if (request.method !== "GET") return json({ error: "GET only" }, 405);
+      return cors(await snapPhoto(env, url), request, true);
+    }
     /* Short share links. Must sit before the asset handler, and the trailing
        slash form is here because mail clients add one. */
     if (url.pathname.startsWith("/s/")) {
@@ -284,6 +392,9 @@ async function recordMiss(request, env) {
   const ts = Number(body.ts) || Date.now();
   const kind = String(body.kind || "miss").slice(0, 20);
   const source = body.source === "voice" ? "voice" : "typed";
+  /* The designers (eaglebuilt.ai and each Talon studio) send their runs as a
+     line of piece names, not a Design Eagle spec, and say which site they are. */
+  const plain = (v, n) => String(v || "").replace(/[^a-z0-9 .:;|#,_"{}\[\]\/-]/gi, "").slice(0, n);
   const entry = {
     text,
     reply,
@@ -293,6 +404,11 @@ async function recordMiss(request, env) {
     source,
     ts
   };
+  if (body.site) entry.site = plain(body.site, 60).toLowerCase();
+  if (body.layoutBefore) entry.layoutBefore = plain(body.layoutBefore, 400);
+  if (body.layoutAfter) entry.layoutAfter = plain(body.layoutAfter, 400);
+  if (body.action) entry.action = plain(body.action, 300);
+  if (body.build) entry.build = plain(body.build, 40);
   const key = "miss:" + String(ts).padStart(13, "0") + ":" + Math.random().toString(36).slice(2, 8);
   await kv.put(key, JSON.stringify(entry), { expirationTtl: MISS_TTL });
   let index = [];
@@ -382,7 +498,7 @@ async function confirm(request, env) {
     ``,
     `Here is the outdoor kitchen you started on your phone. Open this link on your`,
     `computer or iPad and it picks up exactly where you left off, every piece,`,
-    `size and price:`,
+    `size and finish:`,
     ``,
     linkOk ? link : `https://eaglebuilt.ai/design/`,
     ``,
@@ -409,8 +525,8 @@ async function confirm(request, env) {
     linkOk ? link : `https://eaglebuilt.ai/design/`,
     ``,
     estimate ? `Estimate: ${estimate}` : ``,
-    `Equipment and island construction are quoted separately, so you can see`,
-    `what a change actually costs.`,
+    `Your equipment is priced in the designer. The island build is priced against`,
+    `your own site, so that figure comes with the proposal below.`,
     ``,
     `What happens next: we review your layout and send back an itemized budget`,
     `proposal — usually within one business day. Final pricing follows a site visit.`,
@@ -467,6 +583,229 @@ async function confirm(request, env) {
  * Until they are set this returns "not configured" and does nothing else, so
  * shipping the route ahead of the CRM is harmless.
  */
+/* ── What a job actually sold for ──────────────────────────────────────────
+   John, 2026-12-17: "all numbers are place holders, when a design is
+   downloaded or I design, I need to be able to change numbers as needed,
+   after a visit."
+
+   The designer prices off a rate table, which cannot know the things that
+   decide a real price: how the truck gets in, how far the gas run is, what
+   has to come out first, what the ground is doing. So after he has stood in
+   the yard he sets the number he is actually going to charge, against the
+   design it belongs to.
+
+   What is stored is the override AND what the tool said at the time. That
+   second half is the point: a few jobs in, the gap between the two is the
+   only honest evidence for whether the rate table is right. The $275 -> $500
+   move came from one closed job and a gut feeling; this is how the next
+   correction gets made on data.
+
+   Gated on the designer key BOTH WAYS, unlike the price list. A rate is a
+   rate, but this is a named customer's quote and it is nobody's business but
+   his. */
+
+const JOB_NOTE_MAX = 600;
+
+async function jobPrice(request, env, url) {
+  const store = env.EAGLE_JOBS;
+  if (!store) return json({ ok: false, error: "job store not configured" }, 503);
+
+  const GATE = String(env.DESIGNER_KEY || "").trim();
+  if (!GATE) return json({ ok: false, error: "designer key not configured" }, 503);
+  const given = String(request.headers.get("x-designer-key") || "").trim();
+  if (given.length !== GATE.length || given !== GATE) {
+    return json({ ok: false, error: "bad designer key" }, 401);
+  }
+
+  /* /api/job/<id>, where id is the saved design's id, so one lead can hold
+     several designs and each carries its own number. */
+  const id = decodeURIComponent(url.pathname.replace(/^\/api\/job\/?/, "")).trim();
+  if (!id || id.length > 120 || /[\u0000-\u001F]/.test(id)) {
+    return json({ ok: false, error: "which job?" }, 400);
+  }
+  const key = "job:" + id;
+
+  if (request.method === "GET") {
+    let rec = null;
+    try { rec = await store.get(key, "json"); } catch { rec = null; }
+    return json({ ok: true, job: rec || null });
+  }
+
+  if (request.method === "DELETE") {
+    try { await store.delete(key); } catch { return json({ ok: false, error: "could not clear" }, 502); }
+    return json({ ok: true, job: null });
+  }
+
+  if (request.method !== "POST") return json({ ok: false, error: "GET, POST or DELETE" }, 405);
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad json" }, 400); }
+
+  const total = Number(body && body.total);
+  if (!Number.isFinite(total) || total < 0 || total > 10_000_000) {
+    return json({ ok: false, error: "that total does not look right" }, 400);
+  }
+
+  /* Whatever the tool said when he overrode it. Kept as given rather than
+     recomputed: the point is what HE was looking at when he decided. */
+  const num = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? n : null;
+  };
+
+  const record = {
+    total,
+    note:      String((body && body.note) || "").slice(0, JOB_NOTE_MAX),
+    toolTotal: num(body && body.toolTotal),
+    toolBuild: num(body && body.toolBuild),
+    toolEquip: num(body && body.toolEquip),
+    lf:        num(body && body.lf),
+    client:    String((body && body.client) || "").slice(0, 120),
+    name:      String((body && body.name) || "").slice(0, 120),
+    updated:   new Date().toISOString()
+  };
+
+  try {
+    await store.put(key, JSON.stringify(record));
+  } catch {
+    return json({ ok: false, error: "could not save" }, 502);
+  }
+  return json({ ok: true, job: record });
+}
+
+/* ── The price list ────────────────────────────────────────────────────────
+   Pricing is data, not code. John's words, 2026-12-17: "that way we dont need
+   to change code to change price". Before this, moving the build rate from
+   $275 to $500 meant editing a constant and deploying the site.
+
+   The numbers still live in the designer as well, and that is deliberate: the
+   baked-in table is the fallback. If this namespace is empty, or the read
+   fails, or the JSON is wrong, the designer quotes on what it shipped with. A
+   config store that can take the tool down is worse than no config store.
+
+   Reads are open because they have to be -- the designer runs in the browser
+   and computes the quote there, so these numbers are already in the page it
+   serves. Nothing here is secret that is not already public.
+
+   Writes are gated on DESIGNER_KEY, the same per-device secret John already
+   unlocks for saved designs. Deliberately not the CRM key: if it leaks, the
+   blast radius is the price list, not the customer list.
+
+   Every value is checked against a floor and a ceiling before it is stored.
+   A typo in a rate is a wrong quote on every job until somebody notices, so
+   an extra zero is refused rather than saved. */
+
+const PRICE_LIMITS = {
+  "frames.cmu.setup":   [0, 50000],
+  "frames.cmu.lf":      [0, 5000],
+  "frames.cmu.min":     [0, 100000],
+  "frames.stud.setup":  [0, 50000],
+  "frames.stud.lf":     [0, 5000],
+  "frames.stud.min":    [0, 100000],
+  "build.barLf":        [0, 2000],
+  "build.overhangLf":   [0, 2000],
+  "build.veneerIncludedSqft": [0, 500],
+  "build.stoneSqft":    [0, 500],
+  "build.paintLf":      [0, 500],
+  "build.outlet":       [0, 2000],
+  "build.sinkInstall":  [0, 5000],
+  "build.gasFlex":      [0, 2000],
+  "build.mountSmall":   [0, 10000],
+  "build.mountLarge":   [0, 10000],
+  "build.mountSplitLf": [0, 100],
+  "build.trashRun":     [0, 10000],
+  "build.shapeFactor.straight": [1, 3],
+  "build.shapeFactor.ell":      [1, 3],
+  "build.shapeFactor.yu":       [1, 3],
+  "build.defaultOutlets":       [0, 20]
+};
+
+function flattenRates(obj, prefix, out) {
+  out = out || {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    const path = prefix ? prefix + "." + k : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) flattenRates(v, path, out);
+    else out[path] = v;
+  }
+  return out;
+}
+
+/* Returns an error string, or "" when the document is safe to store. */
+function checkRates(doc) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return "not an object";
+  const flat = flattenRates(doc);
+  const keys = Object.keys(flat);
+  if (!keys.length) return "no rates given";
+  if (keys.length > 60) return "too many fields";
+  for (const [path, value] of Object.entries(flat)) {
+    const range = PRICE_LIMITS[path];
+    if (!range) return "unknown rate: " + path;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return path + " is not a number";
+    if (n < range[0] || n > range[1]) {
+      return path + " must be between " + range[0] + " and " + range[1] + " (got " + n + ")";
+    }
+  }
+  return "";
+}
+
+async function rates(request, env) {
+  const store = env.EAGLE_RATES;
+  if (!store) return json({ ok: false, error: "rate store not configured" }, 503);
+
+  if (request.method === "GET") {
+    let rec = null;
+    try { rec = await store.get("rates:current", "json"); } catch { rec = null; }
+    /* Flat on purpose: the client should read data.rates, not data.rates.rates. */
+    const payload = {
+      ok: true,
+      rates: (rec && rec.rates) || null,
+      updated: (rec && rec.updated) || null,
+      note: (rec && rec.note) || ""
+    };
+    return new Response(JSON.stringify(payload), {
+      headers: {
+        "Content-Type": "application/json",
+        /* Short, so a rate change is live in about a minute without making
+           every designer load wait on a cold KV read. */
+        "Cache-Control": "public, max-age=60"
+      }
+    });
+  }
+
+  if (request.method !== "POST") return json({ ok: false, error: "GET or POST" }, 405);
+
+  const GATE = String(env.DESIGNER_KEY || "").trim();
+  if (!GATE) return json({ ok: false, error: "designer key not configured" }, 503);
+  const given = String(request.headers.get("x-designer-key") || "").trim();
+  if (given.length !== GATE.length || given !== GATE) {
+    return json({ ok: false, error: "bad designer key" }, 401);
+  }
+
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "bad json" }, 400); }
+
+  const doc = body && body.rates;
+  const bad = checkRates(doc);
+  if (bad) return json({ ok: false, error: bad }, 400);
+
+  const record = {
+    rates: doc,
+    updated: new Date().toISOString(),
+    note: String((body && body.note) || "").slice(0, 300)
+  };
+  /* Keep the one it replaces. A wrong rate is cheap to undo if the last one
+     is still sitting there, and expensive if it is not. */
+  try {
+    const prev = await store.get("rates:current");
+    if (prev) await store.put("rates:previous", prev);
+    await store.put("rates:current", JSON.stringify(record));
+  } catch (err) {
+    return json({ ok: false, error: "could not save" }, 502);
+  }
+  return json({ ok: true, updated: record.updated });
+}
+
 /* ── Saved designs ─────────────────────────────────────────────────────────
    A thin, deliberately boring proxy. It checks the designer key, forwards to
    the CRM with the ingest key, and passes the answer back.
@@ -632,6 +971,12 @@ async function syncBbqLeads(env) {
   return { forwarded, skipped };
 }
 
+/* Was 8s, which a Vercel cold start can beat: Prisma boots and reconnects to
+   Postgres before the route runs. Two tries at this ceiling plus the pause
+   between them stays inside half a minute, and nothing is waiting on it - the
+   designer fires this and moves on. */
+const CRM_TIMEOUT_MS = 12_000;
+
 async function leads(request, env) {
   /* Trimmed for the same reason as the Resend key — a shell-piped secret can
      carry a trailing newline, which would corrupt the header and read as a
@@ -677,26 +1022,52 @@ async function leads(request, env) {
       : clean(d.designSummary, 2000)) || null
   };
 
-  try {
-    const r = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": KEY },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(8000)
-    });
-    /* Always 200 back to the browser. This is a background capture — the
-       visitor is already in the designer, and the full lead still goes out via
-       Web3Forms when they send the design. A CRM outage must never surface as
-       a broken tool. */
-    if (!r.ok) {
+  /* Vercel runs the CRM as a serverless function, so the first POST after an
+     idle spell pays a cold start: Prisma has to boot and reconnect to Postgres
+     before the route ever sees the body. That is the one failure this route
+     used to swallow whole, so it now gets a longer ceiling and a second try.
+     A 4xx is the CRM saying no, not failing, and is never retried - that
+     would only lose the same lead twice. */
+  const who = maskEmail(email) + " " + source;
+  let lastErr = "";
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const r = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": KEY },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(CRM_TIMEOUT_MS)
+      });
+      if (r.ok) {
+        if (attempt > 1) console.log("leads: saved on retry " + attempt + " " + who);
+        return json({ ok: true }, 200);
+      }
       let detail = "";
       try { detail = (await r.text()).slice(0, 300); } catch {}
-      return json({ ok: false, error: "crm rejected", status: r.status, detail }, 200);
+      if (r.status < 500) {
+        console.log("leads: LOST crm rejected " + r.status + " " + who + " " + detail);
+        return json({ ok: false, error: "crm rejected", status: r.status, detail }, 200);
+      }
+      lastErr = "http " + r.status + " " + detail;
+    } catch (e) {
+      /* A blown AbortSignal.timeout arrives as a TimeoutError, which is the
+         case worth telling apart from a genuinely unreachable host. */
+      lastErr = String((e && e.name) || "Error") + " " + String((e && e.message) || e);
     }
-    return json({ ok: true }, 200);
-  } catch (e) {
-    return json({ ok: false, error: "crm unreachable" }, 200);
+    console.log("leads: attempt " + attempt + " failed " + who + " " + lastErr);
+    /* Give a cold function a moment to finish booting before the second try. */
+    if (attempt === 1) await new Promise(res => setTimeout(res, 500));
   }
+
+  /* Still 200 to the browser - this is a background capture, the visitor is
+     already in the designer, and the full lead still goes out via Web3Forms
+     when they send the design. A CRM outage must never surface as a broken
+     tool. What changed is that it is no longer silent: the LOST line below is
+     the only trace a dropped lead ever leaves, so `wrangler tail` is how you
+     find out one went missing. */
+  console.log("leads: LOST crm unreachable after 2 tries " + who + " " + lastErr);
+  return json({ ok: false, error: "crm unreachable", detail: lastErr.slice(0, 300) }, 200);
 }
 
 /**
@@ -1508,6 +1879,16 @@ function voiceError(what, status, body, key) {
   return what + " was rejected (" + status + code + ")." + tail;
 }
 
+/* Lead emails belong to John's customers. A log line needs only enough to
+   tell two leads apart while reading `wrangler tail`, never a usable copy of
+   the address. */
+function maskEmail(e) {
+  const s = String(e || "");
+  const at = s.indexOf("@");
+  if (at < 1) return "(no email)";
+  return s.slice(0, 1) + "***" + s.slice(at);
+}
+
 function clean(v, max) {
   return String(v == null ? "" : v).replace(/[\r\n]+/g, " ").trim().slice(0, max);
 }
@@ -1526,7 +1907,12 @@ function cors(res, request, allowLocal) {
   if (ALLOWED.includes(origin) || local) {
     res.headers.set("Access-Control-Allow-Origin", origin);
     res.headers.set("Access-Control-Allow-Headers", "Content-Type");
-    res.headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    /* GET is here for /api/snap/photo. A plain <img> never preflights, so
+       this line is not what makes the image load — the Allow-Origin above is
+       what lets the page read the pixels back out of a canvas, which is how
+       the Snap watermark is drawn. Without it a studio render is tainted and
+       toDataURL throws. */
+    res.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.headers.set("Vary", "Origin");
   }
   return res;

@@ -6,8 +6,8 @@ hard-reload with Ctrl+Shift+R.
 
 | | Build |
 |---|---|
-| **Latest built** | 2026-12-03 · 103 |
-| **Live on eaglebuilt.ai** | 2026-12-03 · 103 ✅ |
+| **Latest built** | 2026-12-17 · 118 |
+| **Live on eaglebuilt.ai** | 2026-12-17 · 118 ✅ |
 
 Deploy — from `C:\Users\johns\Eaglebuilt AI. Claude\eaglebuilt-site`:
 
@@ -19,6 +19,74 @@ About 8 seconds. `wrangler.toml` pins the Worker name `fragrant-butterfly-5c92`,
 which is what keeps `eaglebuilt.ai` and `www.eaglebuilt.ai` attached — never
 change it. Dashboard drag-and-drop of `Downloads\eaglebuilt-site-live` still
 works as a fallback.
+
+
+## 2026-12-17 — voice: "move the refrigerator to the other side of the grill" (build 114)
+
+In the eaglebuilt.ai designer that sentence **added a second grill**: the talk
+button had no rule for moving anything, so the word "grill" fell through to the
+equipment rules. The Talon studio had move rules of its own, and Design Eagle
+(the chat) a third set. Three parsers, three answers.
+
+Now one file, `site/assets/voice-spatial.js`, holds the rules for where a piece
+sits and both designers load it (the studio keeps a copy at
+`eb-studio/app/voice-spatial.js` — edit the site's, then copy):
+
+- other side of, left / right of, next to, between, the ends, the corner, swap,
+  move to another leg, on straight, L and U islands
+- pieces by type, by brand ("the Lynx"), by position ("the second drawer", "the
+  one on the end") and "it" for the selected piece; two that match gets a
+  question, and the next few words answer it
+- a move it cannot place says so and never adds equipment
+- undo / redo by voice in the eaglebuilt.ai designer (the studio already had it)
+
+The command log is on in both designers. Every spoken command is kept in the
+browser with the layout before and after. "That's wrong" — said, or the button
+under each reply — flags the last command and puts the design back. Failed and
+flagged commands also go to the EAGLE_MISSES log tagged with the site. Open the
+designer once with `?log` and an **Export failed commands** button stays on that
+device; the file it saves has a CASE line per command for `src/voice-cases.json`.
+
+Build 115 adds **Copy log** and **Clear log** to the top bar (with `?log`), the
+same as the Talon studio: copy, paste into a message.
+
+Build 116, from John's first exported log (28 commands, `src/voice-cases.json`):
+- "Add a refrigerator between the side burner and the grill" added a **grill**: the
+  equipment rules read the whole sentence. An add that says where is now split
+  (`addWhere`), the piece added, then placed.
+- "Delete that", "remove the last piece", "remove the left grill", "remove the LTE"
+  point at one piece (`target`). "The combo drawer" with no verb picks the piece
+  instead of adding another.
+- "To the other side" on a straight run is the other end. "40-inch" reads as a size,
+  and a named piece (griddle) honours it. "Bartending station" is the bar centre.
+  "Sync" is "sink". A unit under a grill shows in the log as `grill+combo`.
+- Same changes in the Talon studio (voice-r13).
+
+Build 117, from John's second log (37 commands, read off the catalog cards):
+- A piece asked for by its catalog name is matched on the name (`byProductName`):
+  "30 inch triple drawer", "ALXE 30 inch with rotisserie", "single side burner",
+  "beverage cooler", "24 inch Versa power". Two words of the name must match.
+- "Add Alfresco power burner" switched brand and stopped; it now adds the piece.
+- "Remove the three drawer" removed THREE drawers; it is one triple drawer.
+- "Swap" heard as "stop", "griddle" as "Gradle", "Alfresco" as "Del Frisco",
+  "a 30 inch" as "530 inch".
+- "Move it left" / "move it to the left" moves one place over (`step`).
+- Same in the Talon studio (voice-r14).
+
+Build 118, from John's third log (30 commands, the first on a current build):
+- Two or three pieces in one sentence are each added: "a 30 inch triple drawer and a
+  side burner", "a sink, a fridge and a trash".
+- "Repeat that" / "again" / "one more" adds the last piece again.
+- "The griddle to the left", with no verb, moves it one place.
+- "Swap X and Y" also arrives as "stop X in Y"; "wok" as "walk"; "8 inch filler" as "8X filler".
+- Same in the Talon studio (voice-r15).
+
+Tests: `src/voice-spatial.test.mjs`, 68 commands plus the field log, in `npm test`.
+
+Not done: nudging by inches by voice in the eaglebuilt.ai designer (the studio
+can), an AI fallback for sentences the rules miss, and the open Design Eagle
+chat misses (under the pizza oven, "move that to the other side", go back after
+an add).
 
 
 ## 2026-12-03 — session recordings, because the numbers are too small to count

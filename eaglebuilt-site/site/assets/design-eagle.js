@@ -509,12 +509,35 @@ async function speak(text, grant) {
   }
 }
 
-function missHint() {
+const MISS = {
+  /* The only one the visitor can actually fix, and the only one that was
+     invisible. Chrome remembers a refusal, so this persists until they change
+     it in the padlock menu -- saying "hold and talk" to someone in that state
+     is an instruction that cannot succeed. */
+  denied:   "Microphone is blocked. Allow it in your browser's address bar, then hold again \u2014 or just type it.",
+  nomic:    "No microphone found on this device. Type it instead and I'll draw it.",
+  short:    "Hold the button while you talk, then let go.",
+  silent:   "Didn't catch that, hold and talk",
+  offline:  "Couldn't reach the transcriber. Type it and I'll draw it.",
+  unclear:  "Didn't catch that, hold and talk"
+};
+
+function missHint(why, detail) {
   state.listening = false;
   state.heard = "";
   live.hidden = false;
-  live.textContent = "Didn't catch that, hold and talk";
+  live.textContent = detail || MISS[why] || MISS.unclear;
   micLabel("Hold to talk");
+}
+
+/* getUserMedia reports why it refused, and the two that matter are worth
+   telling apart: a refusal the visitor can lift, and hardware that is not
+   there. */
+function micDenialReason(err) {
+  const name = err && err.name || "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "denied";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") return "nomic";
+  return "offline";
 }
 
 function micLabel(text) {
@@ -539,7 +562,7 @@ function wireMic() {
 
   function beginRecorder() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      missHint();
+      missHint("nomic");
       return;
     }
     const pending = navigator.mediaDevices.getUserMedia({ audio: true });
@@ -561,19 +584,19 @@ function wireMic() {
         const type = media && media.mimeType || "audio/webm";
         media = null;
         if (aborted || !holdLongEnough(performance.now() - startedAt)) {
-          missHint();
+          missHint("short");
           return;
         }
         finishRecording(recorded, type);
       };
       media.start();
-    }).catch(() => missHint());
+    }).catch(err => missHint(micDenialReason(err)));
   }
 
   async function finishRecording(recorded, type) {
     state.listening = false;
     const blob = new Blob(recorded, { type: type || "audio/webm" });
-    if (!blob.size) { missHint(); return; }
+    if (!blob.size) { missHint("silent"); return; }
     const body = new FormData();
     body.set("audio", blob, prefersScribe(navigator.userAgent) ? "speech.mp4" : "speech.webm");
     live.textContent = "Hearing that…";
@@ -581,10 +604,13 @@ function wireMic() {
       const res = await fetch("/api/design-eagle/voice/transcribe", { method: "POST", body });
       const data = await res.json();
       const said = usableTranscript(data && data.text);
-      if (!said || state.listening) { missHint(); return; }
+      if (!said || state.listening) {
+        missHint("silent", data && data.error ? data.error : "");
+        return;
+      }
       applyTurn(said, "voice");
     } catch (err) {
-      missHint();
+      missHint("offline");
     }
   }
 
@@ -620,15 +646,15 @@ function wireMic() {
         const heard = state.heard;
         const elapsed = performance.now() - startedAt;
         rec = null;
-        if (aborted || !holdLongEnough(elapsed)) { missHint(); return; }
+        if (aborted || !holdLongEnough(elapsed)) { missHint("short"); return; }
         const said = usableTranscript(heard);
         if (!said && elapsed < 500) {
           forceScribe = true;
-          missHint();
+          missHint("short");
           return;
         }
         state.listening = false;
-        if (!said) { missHint(); return; }
+        if (!said) { missHint("silent"); return; }
         applyTurn(said, "voice");
       };
       rec.start();
@@ -645,7 +671,7 @@ function wireMic() {
       if (rec) { try { rec.stop(); } catch (e) {} rec = null; }
       if (media && media.state === "recording") { try { media.stop(); } catch (e) {} }
       else if (stream) { stream.getTracks().forEach(track => track.stop()); stream = null; }
-      missHint();
+      missHint("short");
       return;
     }
     mic.textContent = "Hold to talk";

@@ -489,16 +489,17 @@ ${popular.map(r => row(r, { showBrand: true }).replace('class="co"', 'class="co"
 <div id="coAll"></div>
 <noscript><p>Browse by brand: ${Object.values(BRANDS).map(b => `<a href="/dimensions/cutouts/${b.slug}/">${esc(b.name)}</a>`).join(" &middot; ")}</p></noscript>
 <script type="application/json" id="coData">${JSON.stringify({ g: groupsUsed.map(g => [g[0], g[1], groupSearchText(g)]), r: idx }).replace(/</g, "\\u003c")}</script>`;
-  const title = "BBQ Equipment Cutout Dimensions — Grills, Fridges, Doors | EagleBuilt";
+  const title = `Built-In Grill Cutout Dimensions Chart — ${recs.length} Models`;
   const bl = Object.keys(BRANDS);
-  const desc = `Cutout width, height and depth for ${recs.length} built-in grills, burners, griddles, refrigeration, doors and drawers from ${bl.slice(0, 5).join(", ")} and more, checked against manufacturer spec sheets.`;
+  /* Under 160 so Google renders it whole rather than writing its own. */
+  const desc = `Published cutout width, height and depth for ${recs.length} built-in grills, burners, fridges, doors and drawers. Search by model number — every row links its spec sheet.`;
   const brandCards = Object.values(BRANDS).map(b => {
     const n = RECS.filter(r => r.b === b).length;
     return `<a href="/dimensions/cutouts/${b.slug}/"><b>${esc(b.name)}</b> &middot; ${n} model${n > 1 ? "s" : ""}</a>`;
   }).join("");
   const ld = { "@context": "https://schema.org", "@graph": [
     crumbsLd([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts", url]]),
-    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: "BBQ equipment cutout dimensions",
+    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: "Built-in grill and equipment cutout dimensions",
       description: desc, dateModified: DATA.map(r => r.verified_date).sort().pop(), mainEntity: { "@id": ORIGIN + url + "#models" } },
     itemListLd(popular, "Popular built-in equipment cutouts", url),
   ] };
@@ -508,7 +509,7 @@ ${crumbsHtml([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts
 
 <div class="hero slim" style="padding:22px 0 14px">
   <div class="wrap">
-    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">BBQ equipment cutout dimensions</h1>
+    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">Built-in grill and equipment cutout dimensions</h1>
     <p style="margin:0;color:var(--muted);font-size:15px">Cutout W &times; H &times; D in inches. <b style="color:var(--txt)">Always confirm with the manufacturer's spec sheet before cutting.</b></p>
   </div>
 </div>
@@ -575,11 +576,42 @@ for (const b of Object.values(BRANDS)) {
   const extra = BRAND_EXTRA[b.slug] ? BRAND_EXTRA[b.slug](recs) : null;
   const { jump, body } = listing(recs, { showBrand: false });
   const cats = [...new Set(recs.map(r => r.g[1].split(/[,&]/)[0].trim().toLowerCase()))];
-  const title = `${b.name} Cutout Dimensions — ${recs.length} Built-In Model${recs.length > 1 ? "s" : ""} | EagleBuilt`;
-  const desc = `${b.name} built-in cutout width, height and depth for ${recs.length} model${recs.length > 1 ? "s" : ""} (${cats.slice(0, 6).join(", ")}), with spec sheet links and verification dates.`;
+  /* NINE OF THE 25 TITLES RAN PAST 60 CHARACTERS and six descriptions past
+     160, so Google truncated the first and rewrote the second. The "|
+     EagleBuilt" suffix was most of it and bought nothing: Google appends
+     the site name itself. Both are built to fit now, and both carry the
+     count, which is what separates these from the brand tables that
+     outrank them.
+
+     The noun is read off the catalogue rather than assumed. "Blaze grill
+     cutout dimensions" is the search; "Perlick grill cutout dimensions" is
+     not, because Perlick makes no grills. Any grill at all earns "Grill" --
+     on Hestan that is 3 models of 55, but the grill is still what someone
+     typing the brand and "cutout" is after, and the description below
+     prints the real category mix. A catalogue with nothing but cold boxes
+     in it gets "Refrigerator"; anything else stays unqualified. */
+  const hasGrill = recs.some(r => r.category === "grill");
+  const COLD = new Set(["refrigerator", "ice maker", "wine cooler", "kegerator", "beverage center"]);
+  const allCold = recs.every(r => COLD.has(r.category));
+  const noun = hasGrill ? "Grill " : allCold ? "Refrigerator " : "";
+  const s = recs.length > 1 ? "s" : "";
+  const titleAt = built => `${b.name} ${noun}Cutout Dimensions — ${recs.length} ${built}Model${s}`;
+  /* "Built-In" is worth its width -- it is half the phrase people search --
+     so it is dropped only when the brand name is long enough to push the
+     title past what Google renders. */
+  let title = titleAt("Built-In ");
+  if (title.length > 60) title = titleAt("");
+  /* Drop categories until the description fits rather than letting Google
+     cut it mid-list. */
+  let desc = "";
+  for (let k = Math.min(5, cats.length); k >= 1; k--) {
+    desc = `Published cutout width, height and depth for ${recs.length} built-in ${b.name} model${s}: `
+         + `${cats.slice(0, k).join(", ")}. Spec sheet link and check date on every row.`;
+    if (desc.length <= 160) break;
+  }
   const ld = { "@context": "https://schema.org", "@graph": [
     crumbsLd([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts", "/dimensions/cutouts/"], [`${b.name} cutouts`, url]]),
-    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: `${b.name} cutout dimensions`, description: desc,
+    { "@type": "CollectionPage", "@id": ORIGIN + url, url: ORIGIN + url, name: `${b.name} ${noun.toLowerCase()}cutout dimensions`, description: desc,
       about: { "@type": "Brand", name: b.name }, mainEntity: { "@id": ORIGIN + url + "#models" } },
     itemListLd(recs, `${b.name} built-in cutouts`, url),
     ...(extra ? [extra.ld] : []),
@@ -591,7 +623,7 @@ ${crumbsHtml([["Home", "/"], ["Dimensions", "/dimensions/"], ["Equipment cutouts
 
 <div class="hero slim" style="padding:22px 0 14px">
   <div class="wrap">
-    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">${esc(b.name)} cutout dimensions</h1>
+    <h1 style="font-size:clamp(26px,6vw,44px);margin-bottom:6px">${esc(b.name)} ${noun.toLowerCase()}cutout dimensions</h1>
     <p style="margin:0;color:var(--muted);font-size:15px">${recs.length} ${esc(b.name)} built-in model${recs.length > 1 ? "s" : ""}, cutout W &times; H &times; D in inches. <b style="color:var(--txt)">Always confirm with the manufacturer's spec sheet before cutting.</b></p>
   </div>
 </div>
@@ -733,12 +765,61 @@ ${footer([r.b.name])}
   const words = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"];
   const nb = Object.keys(BRANDS).length;
   let h = fs.readFileSync(f, "utf8");
-  h = h.replace(/<!--cutout-count-->[\s\S]*?<!--\/cutout-count-->/, `<!--cutout-count-->${RECS.length} models across ${words[nb] || nb} manufacturers<!--/cutout-count-->`);
-  /* The meta description cannot hold a marker; keep its count in step by pattern. */
-  h = h.replace(/real cutout sizes for \d+ built-in models/, `real cutout sizes for ${RECS.length} built-in models`);
-  h = h.replace(/real manufacturer cutouts for \d+ built-in (components|models)/g, `real manufacturer cutouts for ${RECS.length} built-in models`);
+  /* /g: the hero lede carries this marker as well as the brand section. */
+  h = h.replace(/<!--cutout-count-->[\s\S]*?<!--\/cutout-count-->/g, `<!--cutout-count-->${RECS.length} models across ${words[nb] || nb} manufacturers<!--/cutout-count-->`);
+  /* The <title> and the meta tags cannot hold a marker, so their counts are
+     kept in step by pattern instead. Both phrasings are deliberate and must
+     stay matchable: say "<n> built-in models" and "<n> Models by Brand"
+     anywhere in the head and they maintain themselves. */
+  h = h.replace(/\b\d+ built-in models\b/g, `${RECS.length} built-in models`);
+  h = h.replace(/\b\d+ Models by Brand\b/g, `${RECS.length} Models by Brand`);
+  /* Per-card model counts. The marker names the brand slugs; the data says
+     how many. They were hand-written once and then drifted badly -- the card
+     over the Summerset link claimed 32 models against 112 real pages -- so
+     the number is no longer something anybody has to remember to update. An
+     unknown slug throws rather than quietly printing a smaller catalogue. */
+  h = h.replace(/<!--models:([a-z0-9,-]+)-->\d+<!--\/models-->/g, (_, list) => {
+    const slugs = list.split(",");
+    const known = new Set(Object.values(BRANDS).map(b => b.slug));
+    for (const sl of slugs) if (!known.has(sl)) throw new Error("unknown brand slug on /dimensions/: " + sl);
+    const n = RECS.filter(r => slugs.includes(r.b.slug)).length;
+    return `<!--models:${list}-->${n}<!--/models-->`;
+  });
+  h = faqFromPage(h);
   fs.writeFileSync(f, h);
 })();
+
+/* Rebuild the FAQPage block from the questions the page actually shows.
+   They had drifted apart completely: not one of the four schema questions
+   was worded like the <details> on the page, one ("What is the standard
+   height for an outdoor kitchen counter?") appeared nowhere on it at all,
+   and the visible "How wide should a BBQ island be?" was missing from the
+   schema. Google deprecated the FAQ rich result on 7 May 2026, so none of
+   this buys a SERP feature any more -- but the markup is still read, by
+   Google and by the answer engines, and markup that says things the page
+   does not is worse than no markup. Generated from the page now, so it
+   cannot drift a second time. */
+function faqFromPage(h) {
+  const ENT = { amp: "&", quot: '"', mdash: "\u2014", ndash: "\u2013", rsquo: "\u2019",
+                lsquo: "\u2018", nbsp: " ", lt: "<", gt: ">", "#39": "'" };
+  const clean = s => s.replace(/<[^>]*>/g, "")
+    .replace(/&(#?\w+);/g, (m, k) => (k in ENT ? ENT[k] : m))
+    .replace(/\s+/g, " ").trim();
+
+  const qs = [...h.matchAll(/<details>\s*<summary>([\s\S]*?)<\/summary>\s*<p>([\s\S]*?)<\/p>\s*<\/details>/g)]
+    .map(m => ({ "@type": "Question", name: clean(m[1]),
+                 acceptedAnswer: { "@type": "Answer", text: clean(m[2]) } }));
+  if (!qs.length) throw new Error("/dimensions/ has no <details> questions to build a FAQPage from");
+
+  const tag = h.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!tag) throw new Error("/dimensions/ has no JSON-LD block");
+  const ld = JSON.parse(tag[1]);
+  const faq = (ld["@graph"] || []).find(n => n["@type"] === "FAQPage");
+  if (!faq) throw new Error("/dimensions/ JSON-LD has no FAQPage node");
+  faq.mainEntity = qs;
+  return h.replace(tag[0],
+    '<script type="application/ld+json">\n' + JSON.stringify(ld, null, 2) + '\n</script>');
+}
 
 /* ---------- sitemap ------------------------------------------------------ */
 (function sitemap() {
