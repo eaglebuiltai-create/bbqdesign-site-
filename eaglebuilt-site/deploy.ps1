@@ -115,17 +115,33 @@ $checks = @(
   @{ path = 'site/dimensions/cutouts/alfresco/agbc-14/index.html';     route = '/dimensions/cutouts/alfresco/agbc-14/' },
   @{ path = 'site/dimensions/cutouts/index.html';                      route = '/dimensions/cutouts/' }
 )
-# Cloudflare Web Analytics injects a beacon script into HTML responses, so
-# the bytes on the wire are legitimately not the bytes on disk. Strip that
-# one line before comparing, or every HTML check reports a false DIFFERS.
-function Get-Body([string]$path) {
-  $t = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
-  $t = [regex]::Replace($t, '(?m)^[^\r\n]*cloudflareinsights\.com[^\r\n]*\r?\n?', '')
+# Two things legitimately differ between the file on disk and the bytes on
+# the wire, and neither of them means the deploy failed:
+#   - wrangler normalises CRLF to LF when it uploads a text asset, and this
+#     repo's files are CRLF on disk. eagle-engine.js reads 158078 characters
+#     here and 154650 served; the gap is 3428, one per line, and not one byte
+#     of it is missing content. Counting characters called that a failure on
+#     a deploy that had not touched the file at all.
+#   - Cloudflare Web Analytics injects a beacon script into HTML responses.
+# So compare a SHA-256 of the normalised UTF-8 bytes instead of a character
+# count: byte-exact about content, blind to the line ending it arrived with.
+# A file that genuinely never shipped is still caught, because a stale or
+# missing body differs by more than its carriage returns.
+function Get-Fingerprint([string]$text) {
+  $t = [regex]::Replace($text, '(?m)^[^\r\n]*cloudflareinsights\.com[^\r\n]*\r?\n?', '')
+  $t = [regex]::Replace($t, "`r`n?", "`n")   # CRLF and a bare CR both become LF
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($t)
   $sha = [System.Security.Cryptography.SHA256]::Create()
   try {
-    $h = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($t))
-    return @{ hash = [BitConverter]::ToString($h).Replace('-', ''); len = $t.Length }
+    $h = $sha.ComputeHash($bytes)
+    return @{ hash = [BitConverter]::ToString($h).Replace('-', ''); len = $bytes.Length }
   } finally { $sha.Dispose() }
+}
+
+# Every side reads through this one function, so nothing about how the bytes
+# were obtained - disk, origin or public domain - can change the answer.
+function Get-Body([string]$path) {
+  return Get-Fingerprint ([System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8))
 }
 
 $bad = 0
@@ -139,9 +155,9 @@ foreach ($c in $checks) {
     $l = Get-Body $local
     $v = Get-Body $tmp
     if ($l.hash -eq $v.hash) {
-      "  MATCH    $($c.path)  ($($l.len) chars)"
+      "  MATCH    $($c.path)  ($($l.len) bytes)"
     } else {
-      "  DIFFERS  $($c.path)  local $($l.len) chars, origin $($v.len)"
+      "  DIFFERS  $($c.path)  local $($l.len) bytes, origin $($v.len)"
       "           the deploy did not ship this file - do not trust the upload log"
       $bad++
       continue
@@ -159,11 +175,9 @@ foreach ($c in $checks) {
         $cf = $res.Headers['CF-Cache-Status']
         $sr = New-Object System.IO.StreamReader($res.GetResponseStream())
         $txt = $sr.ReadToEnd(); $sr.Close()
-        $txt = [regex]::Replace($txt, '(?m)^[^\r\n]*cloudflareinsights\.com[^\r\n]*\r?\n?', '')
-        $sha = [System.Security.Cryptography.SHA256]::Create()
-        try { $ph = [BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($txt))).Replace('-', '') }
-        finally { $sha.Dispose() }
-        if ($ph -ne $l.hash) {
+        # The same normaliser as the origin check: the public domain serves LF
+        # too, so without it every file here would read as stale.
+        if ((Get-Fingerprint $txt).hash -ne $l.hash) {
           "           ...but eaglebuilt.ai is serving an older copy (CF-Cache-Status: $cf)"
           $stale++
         }
